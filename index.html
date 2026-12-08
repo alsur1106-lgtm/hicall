@@ -1114,7 +1114,7 @@ function renderOrders() {
         '</div>' +
         '<div class="item-foot">' +
           '<span class="mono">수량 ' + fmtNum(o.sz) + ' · ' + fmtUsd(o.val) + '</span>' +
-          '<span>' + (o.isTrigger ? '트리거' : '지정가') + (o.reduceOnly ? ' · 청산전용' : '') + '</span>' +
+          '<span>' + (o.isTrigger ? '조건 주문' : '일반 주문') + (o.reduceOnly ? ' · 청산전용' : '') + '</span>' +
         '</div>' +
       '</div>';
   }).join('');
@@ -1208,9 +1208,9 @@ function renderCurve() {
   const stat = document.createElement('div');
   stat.className = 'chart-stat';
   stat.style.left = '6px';
-  stat.style.bottom = '20px';
+  stat.style.bottom = '30px';
   stat.style.color = chg >= 0 ? '#14d399' : '#fb7185';
-  stat.textContent = '구간 ' + fmtUsd(chg, true) + ' / ' + fmtUsd(last, true);
+  stat.textContent = '구간 ' + fmtUsd(chg, true) + ' / 현재 ' + fmtUsd(last, true);
   box.appendChild(stat);
 }
 
