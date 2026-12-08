@@ -1763,7 +1763,7 @@ function drawChart(coin) {
     if (pa !== pb) return pb - pa;
     return (b.sz || 0) - (a.sz || 0);
   }).slice(0, 12).sort((a, b) => yOf(a.p) - yOf(b.p));
-  const GAP = 14;
+  const GAP = 15.5;
   let prev = priceTop + 6;
   for (const lv of labelItems) {
     lv.y = yOf(lv.p);
@@ -1865,9 +1865,10 @@ function drawChart(coin) {
       if (isBuy) { y = yOf(k.l) + 12 + longStack * 13; longStack++; }
       else { y = yOf(k.h) - 12 - shortStack * 13; shortStack++; }
       y = Math.max(priceTop + 8, Math.min(priceBot - 8, y));
-      const x = xOf(idx);
+      const rad = W < 420 ? 4.9 : 5.8;
+      const x = Math.max(x0 + rad, Math.min(x1 - rad, xOf(idx)));
       ctx.beginPath();
-      ctx.arc(x, y, 5.8, 0, Math.PI * 2);
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fillStyle = isBuy ? '#14d399' : '#fb7185';
       ctx.fill();
       ctx.lineWidth = 1.2;
