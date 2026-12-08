@@ -1874,8 +1874,8 @@ function drawChart(coin) {
     list.sort((a, b) => b.time - a.time);
     for (const f of list) {
       const isBuy = f.side === 'B';
-      if (isBuy && longStack >= 3) continue;
-      if (!isBuy && shortStack >= 3) continue;
+      if (isBuy && longStack >= 1) continue;
+      if (!isBuy && shortStack >= 1) continue;
       if (isBuy) longStack++; else shortStack++;
       const rad = W < 420 ? 4.9 : 5.4;
       const xOff = (idx % 2 === 0) ? -1.6 : 1.6;
