@@ -229,6 +229,15 @@
   /* 포지션 아코디언 안 캔들차트 */
   .cchart { position: relative; width: 100%; margin: 0 0 2px; }
   .cchart canvas { display: block; width: 100%; height: 244px; touch-action: pan-y; cursor: crosshair; }
+  .cchart canvas.dragging { cursor: grabbing; }
+  .cchart .czoom { position: absolute; top: 2px; right: 2px; display: flex; gap: 3px; z-index: 3; }
+  .cchart .czoom button {
+    background: rgba(8, 11, 17, 0.82); border: 1px solid var(--border); color: #a7b3c8;
+    border-radius: 6px; min-width: 24px; height: 21px; padding: 0 5px;
+    font-size: 11px; font-weight: 700; font-family: inherit; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .cchart .czoom button:active { background: var(--accent); border-color: var(--accent); color: #05201b; }
   .ctip {
     position: absolute; top: 3px; background: rgba(8, 11, 17, 0.95);
     border: 1px solid #2c3b57; border-radius: 8px; padding: 6px 8px;
@@ -1133,6 +1142,11 @@ function renderPositions() {
       '<div class="acc-sec">' +
         chartHeadHtml(p.coin) +
         '<div class="cchart" data-ccoin="' + esc(p.coin) + '">' +
+          '<div class="czoom">' +
+            '<button type="button" data-czoom="in" aria-label="확대">+</button>' +
+            '<button type="button" data-czoom="out" aria-label="축소">−</button>' +
+            '<button type="button" data-czoom="reset" aria-label="최근 봉으로 돌아가기">최신</button>' +
+          '</div>' +
           '<canvas></canvas>' +
           '<div class="ctip hidden"></div>' +
         '</div>' +
@@ -1335,11 +1349,14 @@ function renderCurve() {
    포지션 캔들차트 (캔들 · 거래량 · 평단/청산 · 대기주문 선 · 체결 L/S 마커)
 --------------------------------------------------------------------------- */
 const CHART_TFS = [
-  { id: '15m', ms: 15 * 60 * 1000, n: 96 },
-  { id: '1h', ms: 60 * 60 * 1000, n: 96 },
-  { id: '4h', ms: 4 * 60 * 60 * 1000, n: 100 },
-  { id: '1d', ms: 24 * 60 * 60 * 1000, n: 90 },
+  { id: '15m', ms: 15 * 60 * 1000, n: 400 },
+  { id: '1h', ms: 60 * 60 * 1000, n: 400 },
+  { id: '4h', ms: 4 * 60 * 60 * 1000, n: 400 },
+  { id: '1d', ms: 24 * 60 * 60 * 1000, n: 400 },
 ];
+const CHART_DEF_BARS = 78;    // 처음 화면에 보이는 봉 수
+const CHART_MIN_BARS = 20;    // 최대 확대
+const CHART_MAX_BARS = 220;   // 최대 축소
 const CHART_DEF_TF = '4h';
 const CHART_CACHE_MS = 60 * 1000;
 const CHART_H = 244;
@@ -1353,7 +1370,8 @@ function tfSpec(id) {
 function chartOf(coin) {
   let c = state.charts[coin];
   if (!c) {
-    c = { tf: CHART_DEF_TF, candles: null, status: 'idle', err: '', reqId: 0, hover: -1, hoverY: 0, layout: null, fills: [] };
+    c = { tf: CHART_DEF_TF, candles: null, status: 'idle', err: '', reqId: 0, hover: -1, hoverY: 0, layout: null, fills: [],
+          viewStart: null, viewCount: null, drag: null, touch: null, pinch: null };
     state.charts[coin] = c;
   }
   return c;
@@ -1401,6 +1419,8 @@ async function loadChart(coin) {
   cs.candles = null;
   cs.status = 'loading';
   cs.hover = -1;
+  cs.viewStart = null;
+  cs.viewCount = null;
   drawChart(coin);
   try {
     const candles = await getCandles(coin, cs.tf);
@@ -1426,32 +1446,238 @@ function ensureChart(coin) {
   const canvas = box.querySelector('canvas');
   if (canvas && !canvas._hlBound) {
     canvas._hlBound = true;
-    canvas.addEventListener('pointermove', e => onChartPointer(coin, e));
-    canvas.addEventListener('pointerdown', e => onChartPointer(coin, e));
-    canvas.addEventListener('pointerleave', () => {
-      const c = chartOf(coin);
-      if (c.hover < 0) return;
-      c.hover = -1;
-      drawChart(coin);
+    canvas.addEventListener('pointerdown', e => onChartPointerDown(coin, e));
+    canvas.addEventListener('pointermove', e => onChartPointerMove(coin, e));
+    canvas.addEventListener('pointerup', e => onChartPointerUp(coin, e));
+    canvas.addEventListener('pointercancel', e => onChartPointerUp(coin, e));
+    canvas.addEventListener('pointerleave', e => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      if (chartOf(coin).drag) return;
+      chartClearHover(coin);
     });
+    canvas.addEventListener('wheel', e => onChartWheel(coin, e), { passive: false });
+    canvas.addEventListener('touchstart', e => onChartTouchStart(coin, e), { passive: true });
+    canvas.addEventListener('touchmove', e => onChartTouchMove(coin, e), { passive: false });
+    canvas.addEventListener('touchend', e => onChartTouchEnd(coin, e), { passive: true });
+    canvas.addEventListener('touchcancel', e => onChartTouchEnd(coin, e), { passive: true });
   }
   if (!cs.candles && cs.status !== 'loading' && cs.status !== 'error') loadChart(coin);
   else drawChart(coin);
 }
 
-function onChartPointer(coin, e) {
+/* 보이는 구간 이동·확대: viewStart(왼쪽 끝 봉) / viewCount(보이는 봉 수) */
+function chartPanTo(coin, v0) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay) return;
+  const maxV0 = Math.max(0, lay.total - cs.viewCount);
+  const v = Math.max(0, Math.min(maxV0, v0));
+  if (Math.abs(v - cs.viewStart) < 0.0001) return;
+  cs.viewStart = v;
+  cs.hover = -1;
+  drawChart(coin);
+}
+
+/* anchorX(화면 x) 아래 봉을 고정한 채 viewCount를 바꾼다 */
+function chartZoomTo(coin, count, anchorX, baseV0, baseCount) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay || !(lay.plotW > 0)) return;
+  let vc = Math.round(count) || CHART_DEF_BARS;
+  vc = Math.max(Math.min(CHART_MIN_BARS, lay.total), Math.min(CHART_MAX_BARS, vc));
+  vc = Math.min(vc, lay.total);
+  const ax = Math.max(lay.x0, Math.min(lay.x1, anchorX));
+  let v0 = baseV0 + (ax - lay.x0) * ((baseCount - vc) / lay.plotW);
+  const maxV0 = Math.max(0, lay.total - vc);
+  if (v0 > maxV0) v0 = maxV0;
+  if (v0 < 0) v0 = 0;
+  cs.viewCount = vc;
+  cs.viewStart = v0;
+  cs.hover = -1;
+  drawChart(coin);
+}
+
+function chartZoomStep(coin, kind) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (kind === 'reset') {
+    const total = (cs.candles || []).length;
+    if (!total) return;
+    cs.viewCount = Math.min(CHART_DEF_BARS, total);
+    cs.viewStart = total - cs.viewCount;
+    cs.hover = -1;
+    drawChart(coin);
+    return;
+  }
+  if (!lay) return;
+  const factor = kind === 'in' ? 1 / 1.45 : 1.45;
+  chartZoomTo(coin, cs.viewCount * factor, lay.x1, cs.viewStart, cs.viewCount);
+}
+
+function chartHoverAt(coin, x, y) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay) return;
+  let i = Math.round(lay.v0 + (x - lay.x0) / lay.bw - 0.5);
+  i = Math.max(lay.i0, Math.min(lay.i1 - 1, i));
+  const yy = Math.max(lay.priceTop, Math.min(lay.priceBot, y));
+  if (i === cs.hover && Math.abs(yy - cs.hoverY) < 0.4) return;
+  cs.hover = i;
+  cs.hoverY = yy;
+  drawChart(coin);
+}
+
+function chartClearHover(coin) {
+  const cs = chartOf(coin);
+  if (cs.hover < 0) return;
+  cs.hover = -1;
+  drawChart(coin);
+}
+
+/* --- 데스크톱: 드래그로 좌우 이동, 안 움직이면 호버 크로스헤어 --- */
+function onChartPointerDown(coin, e) {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
+  if (e.button !== 0) return;
+  const cs = chartOf(coin);
+  if (!cs.layout) return;
+  cs.drag = { sx: e.clientX, v0: cs.viewStart, moved: false };
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+}
+
+function onChartPointerMove(coin, e) {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
   const cs = chartOf(coin);
   const lay = cs.layout;
   if (!lay) return;
   const rect = e.currentTarget.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-  let idx = Math.floor((x - lay.x0) / lay.bw);
-  idx = Math.max(0, Math.min(lay.n - 1, idx));
-  if (idx === cs.hover && Math.abs(y - cs.hoverY) < 0.4) return;
-  cs.hover = idx;
-  cs.hoverY = y;
-  drawChart(coin);
+  if (cs.drag) {
+    const dx = e.clientX - cs.drag.sx;
+    if (!cs.drag.moved && Math.abs(dx) > 3) {
+      cs.drag.moved = true;
+      e.currentTarget.classList.add('dragging');
+    }
+    if (cs.drag.moved) {
+      chartPanTo(coin, cs.drag.v0 - dx / lay.bw);
+      return;
+    }
+  }
+  chartHoverAt(coin, e.clientX - rect.left, e.clientY - rect.top);
+}
+
+function onChartPointerUp(coin, e) {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
+  const cs = chartOf(coin);
+  if (!cs.drag) return;
+  e.currentTarget.classList.remove('dragging');
+  try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (err) {}
+  cs.drag = null;
+}
+
+function onChartWheel(coin, e) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay) return;
+  e.preventDefault();
+  const dy = (e.deltaY || 0) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+  if (!dy) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const ax = e.clientX - rect.left;
+  const factor = Math.exp(Math.max(-1.2, Math.min(1.2, dy * 0.0016)));
+  if (Math.round(cs.viewCount * factor) === cs.viewCount) return;
+  chartZoomTo(coin, cs.viewCount * factor, ax, cs.viewStart, cs.viewCount);
+}
+
+/* --- 모바일: 한 손가락 좌우 = 이동(세로는 페이지 스크롤), 두 손가락 = 확대 --- */
+function onChartTouchStart(coin, e) {
+  const cs = chartOf(coin);
+  if (!cs.layout) return;
+  const ts = e.touches;
+  if (ts.length >= 2) {
+    if (cs.touch && cs.touch.lpTimer) clearTimeout(cs.touch.lpTimer);
+    cs.touch = null;
+    cs.drag = null;
+    const p1 = ts[0], p2 = ts[1];
+    cs.pinch = {
+      dist: Math.max(1, Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY)),
+      vc: cs.viewCount,
+      v0: cs.viewStart,
+    };
+    cs.hover = -1;
+    drawChart(coin);
+    return;
+  }
+  if (cs.pinch) return;
+  const t0 = ts[0];
+  if (!t0) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const tr = {
+    rect: rect,
+    sx: t0.clientX, sy: t0.clientY,
+    lx: t0.clientX - rect.left, ly: t0.clientY - rect.top,
+    v0: cs.viewStart, moved: false, held: false, t0: Date.now(), lpTimer: null,
+  };
+  tr.lpTimer = setTimeout(() => {
+    if (cs.touch !== tr || tr.moved) return;
+    tr.held = true;
+    chartHoverAt(coin, tr.lx, tr.ly);
+  }, 380);
+  cs.touch = tr;
+}
+
+function onChartTouchMove(coin, e) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay) return;
+  if (cs.pinch) {
+    if (e.touches.length < 2) return;
+    e.preventDefault();
+    const p1 = e.touches[0], p2 = e.touches[1];
+    const dist = Math.max(1, Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY));
+    const rect = e.currentTarget.getBoundingClientRect();
+    const midX = (p1.clientX + p2.clientX) / 2 - rect.left;
+    chartZoomTo(coin, cs.pinch.vc * (cs.pinch.dist / dist), midX, cs.pinch.v0, cs.pinch.vc);
+    return;
+  }
+  const tr = cs.touch;
+  if (!tr || !e.touches.length) return;
+  const t0 = e.touches[0];
+  tr.lx = t0.clientX - tr.rect.left;
+  tr.ly = t0.clientY - tr.rect.top;
+  const dx = t0.clientX - tr.sx;
+  const dy = t0.clientY - tr.sy;
+  if (tr.held) {
+    e.preventDefault();
+    chartHoverAt(coin, tr.lx, tr.ly);
+    return;
+  }
+  if (!tr.moved) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+      if (tr.lpTimer) clearTimeout(tr.lpTimer);
+      cs.touch = null;
+      return;
+    }
+    if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+      tr.moved = true;
+      if (tr.lpTimer) clearTimeout(tr.lpTimer);
+    }
+  }
+  if (tr.moved) {
+    e.preventDefault();
+    chartPanTo(coin, tr.v0 - dx / lay.bw);
+  }
+}
+
+function onChartTouchEnd(coin, e) {
+  const cs = chartOf(coin);
+  if (cs.pinch) {
+    if ((e.touches || []).length < 2) cs.pinch = null;
+    return;
+  }
+  const tr = cs.touch;
+  if (!tr) return;
+  if (tr.lpTimer) clearTimeout(tr.lpTimer);
+  if (!tr.moved && !tr.held && Date.now() - tr.t0 < 420) chartHoverAt(coin, tr.lx, tr.ly);
+  cs.touch = null;
 }
 
 function candleIndexAt(candles, ts) {
@@ -1575,27 +1801,47 @@ function drawChart(coin) {
   ctx.clearRect(0, 0, W, H);
   if (tip) tip.classList.add('hidden');
 
-  const candles = cs.candles || [];
+  const all = cs.candles || [];
   if (cs.status === 'loading' || cs.status === 'idle') {
     cs.layout = null;
     chartMsg(ctx, W, H, '캔들 불러오는 중…');
     return;
   }
-  if (cs.status === 'error' || !candles.length) {
+  if (cs.status === 'error' || !all.length) {
     cs.layout = null;
     chartMsg(ctx, W, H, '캔들차트를 불러오지 못했습니다', (cs.err || '') + ' · 기간 버튼을 다시 눌러 재시도');
     return;
   }
 
-  const n = candles.length;
-  const lastPx = candles[n - 1].c;
+  /* 보이는 구간(viewStart · viewCount)만 그린다 */
+  const TOTAL = all.length;
+  if (cs.viewStart == null || cs.viewCount == null || !isFinite(cs.viewStart)) {
+    cs.viewCount = Math.min(CHART_DEF_BARS, TOTAL);
+    cs.viewStart = TOTAL - cs.viewCount;
+  }
+  let vc = Math.round(cs.viewCount) || CHART_DEF_BARS;
+  vc = Math.max(Math.min(CHART_MIN_BARS, TOTAL), Math.min(CHART_MAX_BARS, vc));
+  vc = Math.min(vc, TOTAL);
+  cs.viewCount = vc;
+  let v0 = Number(cs.viewStart);
+  if (!isFinite(v0)) v0 = TOTAL - vc;
+  v0 = Math.max(0, Math.min(TOTAL - vc, v0));
+  cs.viewStart = v0;
+
+  const i0 = Math.floor(v0);
+  const i1 = Math.min(TOTAL, Math.ceil(v0 + vc));
+  const viewIdx = [];
+  for (let i = i0; i < i1; i++) viewIdx.push(i);
+  const n = viewIdx.length;
+  const lastPx = all[TOTAL - 1].c;
+
   const d = state.currentDetail || {};
   const pos = (d.positions || []).find(p => p.coin === coin) || null;
   const orders = (d.orders || []).filter(o => o.coin === coin);
   cs.fills = (d.fills || []).filter(f => f.coin === coin);
 
   let lo = Infinity, hi = -Infinity;
-  for (const k of candles) { if (k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; }
+  for (const i of viewIdx) { const k = all[i]; if (k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; }
   if (!(hi > lo)) { hi = lastPx * 1.01; lo = lastPx * 0.99; }
   const span0 = hi - lo;
   const extLo = lo - span0 * 1.1, extHi = hi + span0 * 1.1;   // 너무 먼 값은 축에서 뺀다
@@ -1620,10 +1866,10 @@ function drawChart(coin) {
   const volBot = H - PAD_B - 2;
   const x0 = PAD_L, x1 = Math.max(PAD_L + 40, W - PAD_R);
   const plotW = x1 - x0;
-  const bw = plotW / n;
+  const bw = plotW / vc;
   const yOf = p => priceTop + (hi - p) / (hi - lo) * (priceBot - priceTop);
-  const xOf = i => x0 + (i + 0.5) * bw;
-  cs.layout = { x0: x0, bw: bw, n: n, priceTop: priceTop, priceBot: priceBot };
+  const xOf = i => x0 + (i - v0 + 0.5) * bw;
+  cs.layout = { x0: x0, x1: x1, bw: bw, plotW: plotW, v0: v0, vc: vc, total: TOTAL, i0: i0, i1: i1, priceTop: priceTop, priceBot: priceBot };
 
   /* 축·그리드 */
   ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -1646,24 +1892,29 @@ function drawChart(coin) {
   }
   const stepI = Math.max(1, Math.ceil(n / 4.4));
   ctx.textBaseline = 'alphabetic';
-  for (let i = 0; i < n; i += stepI) {
+  for (let vi = 0; vi < n; vi += stepI) {
+    const i = viewIdx[vi];
     const x = Math.round(xOf(i)) + 0.5;
     ctx.strokeStyle = 'rgba(255,255,255,0.04)';
     ctx.beginPath(); ctx.moveTo(x, priceTop); ctx.lineTo(x, volBot); ctx.stroke();
-    const label = fmtAxisTime(candles[i].t, cs.tf);
+    const label = fmtAxisTime(all[i].t, cs.tf);
     ctx.fillStyle = '#6b7891';
-    ctx.textAlign = i === 0 ? 'left' : 'center';
+    ctx.textAlign = vi === 0 ? 'left' : 'center';
     const tx = Math.max(x0, Math.min(x, x1 - 24));
     ctx.fillText(label, tx, volBot + 12);
   }
 
   /* 거래량 */
   let vmax = 0;
-  for (const k of candles) if (k.v > vmax) vmax = k.v;
+  for (const i of viewIdx) { const v = all[i].v; if (v > vmax) vmax = v; }
   const volH = volBot - volTop;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, 0, plotW, H);
+  ctx.clip();
   if (vmax > 0) {
-    for (let i = 0; i < n; i++) {
-      const k = candles[i];
+    for (const i of viewIdx) {
+      const k = all[i];
       const hgt = Math.max(0.6, (k.v / vmax) * volH);
       const w = Math.max(1, bw * 0.62);
       ctx.fillStyle = k.c >= k.o ? 'rgba(20,211,153,0.28)' : 'rgba(251,113,133,0.28)';
@@ -1672,8 +1923,8 @@ function drawChart(coin) {
   }
 
   /* 캔들 */
-  for (let i = 0; i < n; i++) {
-    const k = candles[i];
+  for (const i of viewIdx) {
+    const k = all[i];
     const up = k.c >= k.o;
     const col = up ? '#14d399' : '#fb7185';
     const xc = xOf(i);
@@ -1681,12 +1932,13 @@ function drawChart(coin) {
     ctx.strokeStyle = col;
     ctx.lineWidth = Math.max(1, Math.min(1.6, bw * 0.14));
     ctx.beginPath(); ctx.moveTo(xc, yH); ctx.lineTo(xc, yL); ctx.stroke();
-    const w = Math.max(1.2, bw * 0.6);
+    const w = Math.max(1.2, Math.min(bw * 0.6, 15));
     const top = Math.min(yO, yC);
     const hgt = Math.max(1, Math.abs(yC - yO));
     ctx.fillStyle = col;
     ctx.fillRect(xc - w / 2, top, w, hgt);
   }
+  ctx.restore();
 
   /* 현재가 라인 */
   const curP = (pos && pos.mark) ? pos.mark : lastPx;
@@ -1864,14 +2116,14 @@ function drawChart(coin) {
   const rawFills = (cs.fills || []).slice().sort((a, b) => (b.sz * b.px) - (a.sz * a.px)).slice(0, 60);
   for (const f of rawFills) {
     if (!f.time) continue;
-    const idx = candleIndexAt(candles, f.time);
-    if (idx < 0) continue;
+    const idx = candleIndexAt(all, f.time);
+    if (idx < i0 || idx >= i1) continue;
     if (!fillsByCandle.has(idx)) fillsByCandle.set(idx, []);
     fillsByCandle.get(idx).push(f);
   }
   const placedMarks = [];
   fillsByCandle.forEach((list, idx) => {
-    const k = candles[idx];
+    const k = all[idx];
     let longStack = 0, shortStack = 0;
     list.sort((a, b) => b.time - a.time);
     for (const f of list) {
@@ -1907,9 +2159,9 @@ function drawChart(coin) {
   });
 
   /* 크로스헤어 + OHLC/체결 툴팁 */
-  if (cs.hover >= 0 && cs.hover < n) {
+  if (cs.hover >= i0 && cs.hover < i1) {
     const i = cs.hover;
-    const k = candles[i];
+    const k = all[i];
     const x = Math.round(xOf(i)) + 0.5;
     ctx.save();
     ctx.setLineDash([3, 3]);
@@ -1931,7 +2183,8 @@ function drawChart(coin) {
     ctx.fillText(hp, x1 + 6, hy + 0.5);
 
     if (tip) {
-      const chg = i > 0 && candles[i - 1].c ? (k.c - candles[i - 1].c) / candles[i - 1].c * 100 : 0;
+      const prevK = i > 0 ? all[i - 1] : null;
+      const chg = prevK && prevK.c ? (k.c - prevK.c) / prevK.c * 100 : 0;
       const up = k.c >= k.o;
       let html = '<div class="ct-h">' + fmtCandleTime(k.t, cs.tf) + '</div>' +
         '<div>시 ' + fmtPx(k.o) + ' · 고 ' + fmtPx(k.h) + '</div>' +
@@ -1964,6 +2217,8 @@ function setChartTf(coin, tf) {
   cs.candles = null;
   cs.status = 'idle';
   cs.hover = -1;
+  cs.viewStart = null;
+  cs.viewCount = null;
   const block = document.querySelector('.pos-block[data-pcoin="' + coin.replace(/"/g, '') + '"]');
   if (block) block.querySelectorAll('[data-ctf]').forEach(b => b.classList.toggle('active', b.dataset.ctf === tf));
   loadChart(coin);
@@ -2100,6 +2355,12 @@ document.getElementById('detailFavBtn').onclick = () => toggleFav(state.currentA
 document.getElementById('detailRefreshBtn').onclick = () => { if (state.currentAddr) openWallet(state.currentAddr, false); };
 
 document.getElementById('dPositions').onclick = e => {
+  const zBtn = e.target.closest('[data-czoom]');
+  if (zBtn) {
+    const zblk = zBtn.closest('.pos-block');
+    if (zblk) chartZoomStep(zblk.dataset.pcoin, zBtn.dataset.czoom);
+    return;
+  }
   const tfBtn = e.target.closest('[data-ctf]');
   if (tfBtn) {
     const blk = tfBtn.closest('.pos-block');
