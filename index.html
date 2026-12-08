@@ -1092,6 +1092,8 @@ function renderPositions() {
   const positions = state.currentDetail.positions || [];
   const allOrders = state.currentDetail.orders || [];
   const allFills = (state.currentDetail.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
+  const heldCoins = new Set(positions.map(p => p.coin));
+  Array.from(state.openCoins).forEach(c => { if (!heldCoins.has(c)) state.openCoins.delete(c); });
   document.getElementById('posCountBadge').textContent = positions.length ? positions.length + '건' : '';
   if (!positions.length) {
     el.innerHTML = '<div class="empty">현재 보유 중인 포지션이 없습니다.</div>';
@@ -1102,6 +1104,8 @@ function renderPositions() {
     const cOrders = allOrders.filter(o => o.coin === p.coin);
     const cFills = allFills.filter(f => f.coin === p.coin);
     const open = state.openCoins.has(p.coin);
+    const shownFills = cFills.slice(0, 12);
+    const fillCountTxt = !cFills.length ? '' : (cFills.length > shownFills.length ? shownFills.length + ' / ' + cFills.length + '건' : cFills.length + '건');
     const acc = '' +
       '<div class="acc-sec">' +
         '<div class="acc-title"><span>대기 주문</span><span>' + cOrders.length + '건</span></div>' +
@@ -1110,9 +1114,9 @@ function renderPositions() {
           : '<div class="acc-empty">이 코인 대기 주문 없음</div>') +
       '</div>' +
       '<div class="acc-sec">' +
-        '<div class="acc-title"><span>최근 체결</span><span>' + (cFills.length ? cFills.length + '건' : '') + '</span></div>' +
+        '<div class="acc-title"><span>최근 체결</span><span>' + fillCountTxt + '</span></div>' +
         (cFills.length
-          ? cFills.slice(0, 12).map(f => fillRowHtml(f, false)).join('')
+          ? shownFills.map(f => fillRowHtml(f, false)).join('')
           : '<div class="acc-empty">이 코인 최근 체결 없음</div>') +
       '</div>';
     return '' +
