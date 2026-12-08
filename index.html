@@ -1867,6 +1867,7 @@ function drawChart(coin) {
     if (!fillsByCandle.has(idx)) fillsByCandle.set(idx, []);
     fillsByCandle.get(idx).push(f);
   }
+  const placedMarks = [];
   fillsByCandle.forEach((list, idx) => {
     const k = candles[idx];
     let longStack = 0, shortStack = 0;
@@ -1875,13 +1876,19 @@ function drawChart(coin) {
       const isBuy = f.side === 'B';
       if (isBuy && longStack >= 3) continue;
       if (!isBuy && shortStack >= 3) continue;
-      let y;
-      if (isBuy) { y = yOf(k.l) + 12 + longStack * 13; longStack++; }
-      else { y = yOf(k.h) - 12 - shortStack * 13; shortStack++; }
-      y = Math.max(priceTop + 8, Math.min(priceBot - 8, y));
-      const rad = W < 420 ? 4.9 : 5.8;
-      const xOff = (idx % 2 === 0) ? -1.7 : 1.7;
+      if (isBuy) longStack++; else shortStack++;
+      const rad = W < 420 ? 4.9 : 5.4;
+      const xOff = (idx % 2 === 0) ? -1.6 : 1.6;
       const x = Math.max(x0 + rad, Math.min(x1 - rad - 3, xOf(idx) + xOff));
+      const step = rad * 2 + 0.8;
+      let y = isBuy ? yOf(k.l) + rad + 6 : yOf(k.h) - rad - 6;
+      let tries = 0;
+      while (tries < 8 && placedMarks.some(p => Math.abs(p.x - x) < rad * 1.7 && Math.abs(p.y - y) < step - 0.6)) {
+        y += (isBuy ? 1 : -1) * step;
+        tries++;
+      }
+      y = Math.max(priceTop + rad + 1, Math.min(priceBot - rad - 1, y));
+      placedMarks.push({ x: x, y: y });
       ctx.beginPath();
       ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fillStyle = isBuy ? '#14d399' : '#fb7185';
