@@ -1777,7 +1777,7 @@ function drawChart(coin) {
     if (pa !== pb) return pb - pa;
     return (b.sz || 0) - (a.sz || 0);
   }).slice(0, 12).sort((a, b) => yOf(a.p) - yOf(b.p));
-  const GAP = 16;
+  const GAP = 17.5;
   let prev = priceTop + 7;
   for (const lv of labelItems) {
     lv.y = yOf(lv.p);
