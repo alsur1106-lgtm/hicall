@@ -226,6 +226,26 @@
   .pos-acc .item-row:last-child, .pos-acc .fill-row:last-child { margin-bottom: 0; }
   .item-row.hl, .fill-row.hl { box-shadow: inset 3px 0 0 var(--accent); background: #1b2434; }
 
+  /* 포지션 아코디언 안 캔들차트 */
+  .cchart { position: relative; width: 100%; margin: 0 0 2px; }
+  .cchart canvas { display: block; width: 100%; height: 244px; touch-action: pan-y; cursor: crosshair; }
+  .ctip {
+    position: absolute; top: 3px; background: rgba(8, 11, 17, 0.95);
+    border: 1px solid #2c3b57; border-radius: 8px; padding: 6px 8px;
+    font-size: 10px; line-height: 1.55; color: var(--text); pointer-events: none;
+    max-width: 66%; z-index: 2;
+  }
+  .ctip .ct-h { font-weight: 700; color: #cdd7e8; margin-bottom: 2px; }
+  .ctip .ct-f { color: var(--muted); }
+  .ctip .ct-fl { margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--border); }
+  .ctf-tabs { display: flex; gap: 3px; }
+  .ctf-tabs button {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+    border-radius: 5px; padding: 3px 7px; font-size: 10px; font-weight: 700;
+    cursor: pointer; font-family: inherit; line-height: 1.2;
+  }
+  .ctf-tabs button.active { background: var(--accent); color: #05201b; border-color: var(--accent); }
+
   .empty { text-align: center; color: var(--muted); padding: 26px 12px; font-size: 13px; }
   .note { font-size: 11px; color: var(--muted); padding: 4px 2px 0; line-height: 1.6; }
   .toast {
@@ -442,6 +462,7 @@ const state = {
   favs: [],
   aliases: {},
   cands: [],
+  charts: {},
 };
 
 /* ---------------------------------------------------------------------------
@@ -1009,7 +1030,8 @@ function parseDetail(addr, cs, oo, fills, pf, mids) {
     return d !== 0 ? d : (b.val - a.val);
   });
 
-  const recentFills = (fills || []).slice(0, 200).map(f => ({
+  // 체결은 캔들차트 마커에도 쓰므로 최근 2000건까지 남긴다(목록 표시는 따로 잘라 씀).
+  const recentFills = (fills || []).slice(0, 2000).map(f => ({
     coin: f.coin,
     dir: f.dir,
     side: f.side,
@@ -1094,6 +1116,7 @@ function renderPositions() {
   const allFills = (state.currentDetail.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
   const heldCoins = new Set(positions.map(p => p.coin));
   Array.from(state.openCoins).forEach(c => { if (!heldCoins.has(c)) state.openCoins.delete(c); });
+  Object.keys(state.charts).forEach(c => { if (!heldCoins.has(c)) delete state.charts[c]; });
   document.getElementById('posCountBadge').textContent = positions.length ? positions.length + '건' : '';
   if (!positions.length) {
     el.innerHTML = '<div class="empty">현재 보유 중인 포지션이 없습니다.</div>';
@@ -1107,6 +1130,13 @@ function renderPositions() {
     const shownFills = cFills.slice(0, 12);
     const fillCountTxt = !cFills.length ? '' : (cFills.length > shownFills.length ? shownFills.length + ' / ' + cFills.length + '건' : cFills.length + '건');
     const acc = '' +
+      '<div class="acc-sec">' +
+        chartHeadHtml(p.coin) +
+        '<div class="cchart" data-ccoin="' + esc(p.coin) + '">' +
+          '<canvas></canvas>' +
+          '<div class="ctip hidden"></div>' +
+        '</div>' +
+      '</div>' +
       '<div class="acc-sec">' +
         '<div class="acc-title"><span>대기 주문</span><span>' + cOrders.length + '건</span></div>' +
         (cOrders.length
@@ -1148,6 +1178,7 @@ function renderPositions() {
         '<div class="pos-acc">' + acc + '</div>' +
       '</div>';
   }).join('');
+  state.openCoins.forEach(c => ensureChart(c));
 }
 
 function orderRowHtml(o, withCoin) {
@@ -1227,6 +1258,7 @@ function togglePosCoin(coin) {
   if (state.openCoins.has(coin)) state.openCoins.delete(coin);
   else state.openCoins.add(coin);
   applyCoinHighlight();
+  if (state.openCoins.has(coin)) ensureChart(coin);
 }
 
 function applyCoinHighlight() {
@@ -1297,6 +1329,608 @@ function renderCurve() {
   stat.style.color = chg >= 0 ? '#14d399' : '#fb7185';
   stat.textContent = '구간 ' + fmtUsd(chg, true) + ' / 현재 ' + fmtUsd(last, true);
   box.appendChild(stat);
+}
+
+/* ---------------------------------------------------------------------------
+   포지션 캔들차트 (캔들 · 거래량 · 평단/청산 · 대기주문 선 · 체결 L/S 마커)
+--------------------------------------------------------------------------- */
+const CHART_TFS = [
+  { id: '15m', ms: 15 * 60 * 1000, n: 96 },
+  { id: '1h', ms: 60 * 60 * 1000, n: 96 },
+  { id: '4h', ms: 4 * 60 * 60 * 1000, n: 100 },
+  { id: '1d', ms: 24 * 60 * 60 * 1000, n: 90 },
+];
+const CHART_DEF_TF = '4h';
+const CHART_CACHE_MS = 60 * 1000;
+const CHART_H = 244;
+const candCache = {};
+
+function tfSpec(id) {
+  for (const t of CHART_TFS) if (t.id === id) return t;
+  return CHART_TFS[2];
+}
+
+function chartOf(coin) {
+  let c = state.charts[coin];
+  if (!c) {
+    c = { tf: CHART_DEF_TF, candles: null, status: 'idle', err: '', reqId: 0, hover: -1, hoverY: 0, layout: null, fills: [] };
+    state.charts[coin] = c;
+  }
+  return c;
+}
+
+function chartHeadHtml(coin) {
+  const cs = chartOf(coin);
+  const tabs = CHART_TFS.map(t =>
+    '<button type="button" data-ctf="' + t.id + '" class="' + (cs.tf === t.id ? 'active' : '') + '">' + t.id + '</button>'
+  ).join('');
+  return '<div class="acc-title"><span>캔들차트</span><span class="ctf-tabs">' + tabs + '</span></div>';
+}
+
+function chartBoxOf(coin) {
+  const list = document.querySelectorAll('#dPositions .cchart');
+  for (let i = 0; i < list.length; i++) if (list[i].dataset.ccoin === coin) return list[i];
+  return null;
+}
+
+async function getCandles(coin, tf) {
+  const key = coin + '|' + tf;
+  const hit = candCache[key];
+  if (hit && Date.now() - hit.ts < CHART_CACHE_MS) return hit.candles;
+  const spec = tfSpec(tf);
+  const end = Date.now();
+  const start = end - spec.ms * (spec.n + 2);
+  const raw = await hlPost({
+    type: 'candleSnapshot',
+    req: { coin: coin, interval: tf, startTime: Math.floor(start), endTime: Math.floor(end) },
+  }, 12000);
+  const list = (Array.isArray(raw) ? raw : [])
+    .filter(k => !k.i || k.i === tf)
+    .map(k => ({ t: Number(k.t), T: Number(k.T), o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v) || 0 }))
+    .filter(k => k.c > 0 && k.h > 0 && k.l > 0)
+    .sort((a, b) => a.t - b.t);
+  if (!list.length) throw new Error('캔들 데이터 없음');
+  const out = list.slice(-spec.n);
+  candCache[key] = { ts: Date.now(), candles: out };
+  return out;
+}
+
+async function loadChart(coin) {
+  const cs = chartOf(coin);
+  const reqId = ++cs.reqId;
+  cs.candles = null;
+  cs.status = 'loading';
+  cs.hover = -1;
+  drawChart(coin);
+  try {
+    const candles = await getCandles(coin, cs.tf);
+    if (cs.reqId !== reqId) return;
+    const d = state.currentDetail;
+    cs.fills = ((d && d.fills) || []).filter(f => f.coin === coin);
+    cs.candles = candles;
+    cs.status = 'ready';
+    cs.err = '';
+  } catch (e) {
+    if (cs.reqId !== reqId) return;
+    cs.status = 'error';
+    cs.err = (e && e.message) || '불러오기 실패';
+  }
+  if (cs.reqId !== reqId) return;
+  drawChart(coin);
+}
+
+function ensureChart(coin) {
+  const box = chartBoxOf(coin);
+  if (!box) return;
+  const cs = chartOf(coin);
+  const canvas = box.querySelector('canvas');
+  if (canvas && !canvas._hlBound) {
+    canvas._hlBound = true;
+    canvas.addEventListener('pointermove', e => onChartPointer(coin, e));
+    canvas.addEventListener('pointerdown', e => onChartPointer(coin, e));
+    canvas.addEventListener('pointerleave', () => {
+      const c = chartOf(coin);
+      if (c.hover < 0) return;
+      c.hover = -1;
+      drawChart(coin);
+    });
+  }
+  if (!cs.candles && cs.status !== 'loading' && cs.status !== 'error') loadChart(coin);
+  else drawChart(coin);
+}
+
+function onChartPointer(coin, e) {
+  const cs = chartOf(coin);
+  const lay = cs.layout;
+  if (!lay) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  let idx = Math.floor((x - lay.x0) / lay.bw);
+  idx = Math.max(0, Math.min(lay.n - 1, idx));
+  if (idx === cs.hover && Math.abs(y - cs.hoverY) < 0.4) return;
+  cs.hover = idx;
+  cs.hoverY = y;
+  drawChart(coin);
+}
+
+function candleIndexAt(candles, ts) {
+  let lo = 0, hi = candles.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const k = candles[mid];
+    if (ts < k.t) hi = mid - 1;
+    else if (ts > k.T) lo = mid + 1;
+    else return mid;
+  }
+  return -1;
+}
+
+function fmtVolShort(v) {
+  if (!(v > 0)) return '0';
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+  return Number(v).toPrecision(3);
+}
+
+function fmtAxisTime(ts, tf) {
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  if (tf === '15m') return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return mm + '/' + dd;
+}
+
+function fmtCandleTime(ts, tf) {
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  if (tf === '1d') return mm + '/' + dd;
+  if (tf === '15m' || tf === '1h') return mm + '/' + dd + ' ' + hh + ':' + mi;
+  return mm + '/' + dd + ' ' + hh + ':' + mi;
+}
+
+function cRoundRect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function fitText(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let s = text;
+  while (s.length > 2 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+
+function chartMsg(ctx, W, H, line1, line2) {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#8b98b1';
+  ctx.font = '11px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif';
+  ctx.fillText(line1, W / 2, H / 2 - (line2 ? 8 : 0));
+  if (line2) {
+    ctx.fillStyle = '#5d6b85';
+    ctx.font = '10px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif';
+    ctx.fillText(line2, W / 2, H / 2 + 9);
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+/* 대기 주문을 같은 태그끼리 가까운 가격으로 묶는다 */
+function clusterOrders(orders, ref) {
+  const near = [], far = [];
+  for (const o of orders) {
+    if (!(o.px > 0)) continue;
+    if (Math.abs(o.px - ref) / ref <= 0.25) near.push(o);
+    else far.push(o);
+  }
+  const tol = ref * 0.0012;
+  const out = [];
+  for (const tag of ['익절', '손절', '추매', '지정가']) {
+    const list = near.filter(o => (o.tag || '지정가') === tag).sort((a, b) => a.px - b.px);
+    let cur = null;
+    for (const o of list) {
+      if (cur && Math.abs(o.px - cur.px) <= tol) {
+        cur.sz += o.sz;
+        cur.count++;
+        if (o.px < cur.pMin) cur.pMin = o.px;
+        if (o.px > cur.pMax) cur.pMax = o.px;
+      } else {
+        cur = { tag: tag, px: o.px, pMin: o.px, pMax: o.px, sz: o.sz, count: 1 };
+        out.push(cur);
+      }
+    }
+  }
+  return { near: out, far: far };
+}
+
+function drawChart(coin) {
+  const box = chartBoxOf(coin);
+  if (!box) return;
+  const cs = chartOf(coin);
+  const canvas = box.querySelector('canvas');
+  const tip = box.querySelector('.ctip');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const W = Math.max(240, Math.round(box.clientWidth || 320));
+  const H = CHART_H;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (tip) tip.classList.add('hidden');
+
+  const candles = cs.candles || [];
+  if (cs.status === 'loading' || cs.status === 'idle') {
+    cs.layout = null;
+    chartMsg(ctx, W, H, '캔들 불러오는 중…');
+    return;
+  }
+  if (cs.status === 'error' || !candles.length) {
+    cs.layout = null;
+    chartMsg(ctx, W, H, '캔들차트를 불러오지 못했습니다', (cs.err || '') + ' · 기간 버튼을 다시 눌러 재시도');
+    return;
+  }
+
+  const n = candles.length;
+  const lastPx = candles[n - 1].c;
+  const d = state.currentDetail || {};
+  const pos = (d.positions || []).find(p => p.coin === coin) || null;
+  const orders = (d.orders || []).filter(o => o.coin === coin);
+  cs.fills = (d.fills || []).filter(f => f.coin === coin);
+
+  let lo = Infinity, hi = -Infinity;
+  for (const k of candles) { if (k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; }
+  if (!(hi > lo)) { hi = lastPx * 1.01; lo = lastPx * 0.99; }
+  const span0 = hi - lo;
+  const extLo = lo - span0 * 1.1, extHi = hi + span0 * 1.1;   // 너무 먼 값은 축에서 뺀다
+  const inScale = p => p > 0 && p >= extLo && p <= extHi;
+
+  const clusters = clusterOrders(orders, lastPx);
+  for (const cl of clusters.near) {
+    if (!inScale(cl.px)) continue;
+    if (cl.px < lo) lo = cl.px;
+    if (cl.px > hi) hi = cl.px;
+  }
+  if (pos && pos.entry && inScale(pos.entry)) { if (pos.entry < lo) lo = pos.entry; if (pos.entry > hi) hi = pos.entry; }
+  if (pos && pos.mark && inScale(pos.mark)) { if (pos.mark < lo) lo = pos.mark; if (pos.mark > hi) hi = pos.mark; }
+  const padY = (hi - lo) * 0.07;
+  lo -= padY;
+  hi += padY;
+
+  const PAD_L = 6, PAD_R = 58, PAD_T = 10, PAD_B = 18, VOL_H = 34;
+  const priceTop = PAD_T;
+  const priceBot = H - PAD_B - VOL_H - 8;
+  const volTop = priceBot + 6;
+  const volBot = H - PAD_B - 2;
+  const x0 = PAD_L, x1 = Math.max(PAD_L + 40, W - PAD_R);
+  const plotW = x1 - x0;
+  const bw = plotW / n;
+  const yOf = p => priceTop + (hi - p) / (hi - lo) * (priceBot - priceTop);
+  const xOf = i => x0 + (i + 0.5) * bw;
+  cs.layout = { x0: x0, bw: bw, n: n, priceTop: priceTop, priceBot: priceBot };
+
+  /* 축·그리드 */
+  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textBaseline = 'middle';
+  for (let g = 0; g <= 4; g++) {
+    const v = hi - (hi - lo) * g / 4;
+    const y = Math.round(yOf(v)) + 0.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.fillStyle = '#6b7891';
+    ctx.textAlign = 'left';
+    ctx.fillText(fmtPx(v), x1 + 5, y);
+  }
+  const stepI = Math.max(1, Math.ceil(n / 4.4));
+  ctx.textBaseline = 'alphabetic';
+  for (let i = 0; i < n; i += stepI) {
+    const x = Math.round(xOf(i)) + 0.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.moveTo(x, priceTop); ctx.lineTo(x, volBot); ctx.stroke();
+    const label = fmtAxisTime(candles[i].t, cs.tf);
+    ctx.fillStyle = '#6b7891';
+    ctx.textAlign = i === 0 ? 'left' : 'center';
+    const tx = Math.max(x0, Math.min(x, x1 - 24));
+    ctx.fillText(label, tx, volBot + 12);
+  }
+
+  /* 거래량 */
+  let vmax = 0;
+  for (const k of candles) if (k.v > vmax) vmax = k.v;
+  const volH = volBot - volTop;
+  if (vmax > 0) {
+    for (let i = 0; i < n; i++) {
+      const k = candles[i];
+      const hgt = Math.max(0.6, (k.v / vmax) * volH);
+      const w = Math.max(1, bw * 0.62);
+      ctx.fillStyle = k.c >= k.o ? 'rgba(20,211,153,0.28)' : 'rgba(251,113,133,0.28)';
+      ctx.fillRect(xOf(i) - w / 2, volBot - hgt, w, hgt);
+    }
+  }
+
+  /* 캔들 */
+  for (let i = 0; i < n; i++) {
+    const k = candles[i];
+    const up = k.c >= k.o;
+    const col = up ? '#14d399' : '#fb7185';
+    const xc = xOf(i);
+    const yH = yOf(k.h), yL = yOf(k.l), yO = yOf(k.o), yC = yOf(k.c);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(1, Math.min(1.6, bw * 0.14));
+    ctx.beginPath(); ctx.moveTo(xc, yH); ctx.lineTo(xc, yL); ctx.stroke();
+    const w = Math.max(1.2, bw * 0.6);
+    const top = Math.min(yO, yC);
+    const hgt = Math.max(1, Math.abs(yC - yO));
+    ctx.fillStyle = col;
+    ctx.fillRect(xc - w / 2, top, w, hgt);
+  }
+
+  /* 현재가 라인 */
+  const curP = (pos && pos.mark) ? pos.mark : lastPx;
+  if (curP > 0 && curP >= lo && curP <= hi) {
+    const y = Math.round(yOf(curP)) + 0.5;
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(238,242,248,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.restore();
+    ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const lp = fmtPx(curP);
+    const tw = Math.min(PAD_R - 4, ctx.measureText(lp).width + 8);
+    ctx.fillStyle = '#e2e8f0';
+    cRoundRect(ctx, x1 + 2, y - 7, tw, 14, 3);
+    ctx.fill();
+    ctx.fillStyle = '#0b0e14';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lp, x1 + 6, y + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /* 평단·청산·대기주문 선 */
+  const levels = [];
+  if (pos) {
+    if (pos.entry) levels.push({ p: pos.entry, color: '#2dd4bf', kind: 'entry', text: '평단 ' + fmtPx(pos.entry) });
+    if (pos.liq) levels.push({ p: pos.liq, color: '#fbbf24', kind: 'liq', text: '청산 ' + fmtPx(pos.liq) });
+  }
+  for (const cl of clusters.near) {
+    const col = cl.tag === '익절' ? '#10b981' : cl.tag === '손절' ? '#f43f5e' : cl.tag === '추매' ? '#38bdf8' : '#94a3b8';
+    const pTxt = cl.pMax > cl.pMin ? fmtPx(cl.pMin) + '~' + fmtPx(cl.pMax) : fmtPx(cl.px);
+    levels.push({
+      p: cl.px, color: col, kind: 'order', tag: cl.tag, count: cl.count, sz: cl.sz,
+      text: cl.tag + ' ' + fmtNum(cl.sz) + ' (' + pTxt + ')',
+    });
+  }
+
+  const inLine = [];
+  const farGroups = { top: {}, bot: {} };
+  for (const lv of levels) {
+    if (!(lv.p > 0)) continue;
+    if (lv.p >= lo && lv.p <= hi) { inLine.push(lv); continue; }
+    const side = lv.p > hi ? 'top' : 'bot';
+    const key = lv.kind + '|' + (lv.tag || '');
+    const bucket = farGroups[side];
+    if (!bucket[key]) bucket[key] = { kind: lv.kind, tag: lv.tag, color: lv.color, items: [] };
+    bucket[key].items.push(lv);
+  }
+  for (const cl of clusters.far) {
+    const col = cl.tag === '익절' ? '#10b981' : cl.tag === '손절' ? '#f43f5e' : cl.tag === '추매' ? '#38bdf8' : '#94a3b8';
+    const side = cl.px > lastPx ? 'top' : 'bot';
+    const key = 'order|' + cl.tag;
+    const bucket = farGroups[side];
+    if (!bucket[key]) bucket[key] = { kind: 'order', tag: cl.tag, color: col, items: [] };
+    bucket[key].items.push({ p: cl.px, count: cl.count, sz: cl.sz });
+  }
+
+  for (const lv of inLine) {
+    const y = Math.round(yOf(lv.p)) + 0.5;
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = lv.color;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.restore();
+  }
+
+  /* 라벨 겹침 정리 */
+  inLine.sort((a, b) => yOf(a.p) - yOf(b.p));
+  const GAP = 12.5;
+  let prev = priceTop + 5;
+  for (const lv of inLine) {
+    lv.y = yOf(lv.p);
+    lv.ly = Math.max(lv.y, prev);
+    prev = lv.ly + GAP;
+  }
+  let next = priceBot - 5;
+  for (let i = inLine.length - 1; i >= 0; i--) {
+    inLine[i].ly = Math.min(inLine[i].ly, next);
+    next = inLine[i].ly - GAP;
+  }
+  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textBaseline = 'middle';
+  const maxLabelW = plotW * 0.72;
+  for (const lv of inLine) {
+    const txt = fitText(ctx, lv.text, maxLabelW);
+    const tw = ctx.measureText(txt).width;
+    const lx = x0 + 2;
+    ctx.fillStyle = 'rgba(9,12,18,0.9)';
+    cRoundRect(ctx, lx, lv.ly - 6, tw + 8, 12, 3);
+    ctx.fill();
+    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = lv.color;
+    ctx.lineWidth = 1;
+    cRoundRect(ctx, lx, lv.ly - 6, tw + 8, 12, 3);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = lv.color;
+    ctx.textAlign = 'left';
+    ctx.fillText(txt, lx + 4, lv.ly + 0.5);
+    if (Math.abs(lv.ly - lv.y) > 2) {
+      ctx.globalAlpha = 0.4;
+      ctx.strokeStyle = lv.color;
+      ctx.beginPath();
+      ctx.moveTo(lx + tw + 9, lv.ly);
+      ctx.lineTo(lx + tw + 9, lv.y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /* 범위 밖 주문·평단·청산은 위/아래 가장자리 배지로 */
+  const badgeLabels = (side) => {
+    const out = [];
+    for (const key of Object.keys(farGroups[side])) {
+      const g = farGroups[side][key];
+      const arr = g.items.slice().sort((a, b) => a.p - b.p);
+      const arrow = side === 'top' ? '▲' : '▼';
+      if (g.kind === 'entry') { out.push({ color: g.color, text: arrow + ' 평단 ' + fmtPx(arr[0].p) }); continue; }
+      if (g.kind === 'liq') { out.push({ color: g.color, text: arrow + ' 청산 ' + fmtPx(arr[0].p) }); continue; }
+      const cnt = arr.reduce((s, x) => s + (x.count || 1), 0);
+      const prices = arr.slice(0, 2).map(x => fmtPx(x.p)).join(' · ') + (arr.length > 2 ? ' 외' : '');
+      out.push({ color: g.color, text: arrow + ' ' + g.tag + ' ' + cnt + '건 (' + prices + ')' });
+    }
+    return out;
+  };
+  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const topBadges = badgeLabels('top');
+  topBadges.forEach((b, i) => {
+    const txt = fitText(ctx, b.text, plotW * 0.8);
+    const tw = ctx.measureText(txt).width;
+    const y = priceTop + 8 + i * 13;
+    ctx.fillStyle = 'rgba(9,12,18,0.9)';
+    cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.fill();
+    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = b.color; ctx.textAlign = 'left'; ctx.fillText(txt, x0 + 6, y + 0.5);
+  });
+  const botBadges = badgeLabels('bot');
+  botBadges.forEach((b, i) => {
+    const txt = fitText(ctx, b.text, plotW * 0.8);
+    const tw = ctx.measureText(txt).width;
+    const y = priceBot - 8 - i * 13;
+    ctx.fillStyle = 'rgba(9,12,18,0.9)';
+    cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.fill();
+    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = b.color; ctx.textAlign = 'left'; ctx.fillText(txt, x0 + 6, y + 0.5);
+  });
+
+  /* 체결 마커 */
+  const fillsByCandle = new Map();
+  const rawFills = (cs.fills || []).slice().sort((a, b) => (b.sz * b.px) - (a.sz * a.px)).slice(0, 60);
+  for (const f of rawFills) {
+    if (!f.time) continue;
+    const idx = candleIndexAt(candles, f.time);
+    if (idx < 0) continue;
+    if (!fillsByCandle.has(idx)) fillsByCandle.set(idx, []);
+    fillsByCandle.get(idx).push(f);
+  }
+  fillsByCandle.forEach((list, idx) => {
+    const k = candles[idx];
+    let longStack = 0, shortStack = 0;
+    list.sort((a, b) => b.time - a.time);
+    for (const f of list) {
+      const isBuy = f.side === 'B';
+      if (isBuy && longStack >= 3) continue;
+      if (!isBuy && shortStack >= 3) continue;
+      let y;
+      if (isBuy) { y = yOf(k.l) + 12 + longStack * 13; longStack++; }
+      else { y = yOf(k.h) - 12 - shortStack * 13; shortStack++; }
+      y = Math.max(priceTop + 8, Math.min(priceBot - 8, y));
+      const x = xOf(idx);
+      ctx.beginPath();
+      ctx.arc(x, y, 5.8, 0, Math.PI * 2);
+      ctx.fillStyle = isBuy ? '#14d399' : '#fb7185';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(11,14,20,0.85)';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 7.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isBuy ? 'L' : 'S', x, y + 0.5);
+    }
+  });
+
+  /* 크로스헤어 + OHLC/체결 툴팁 */
+  if (cs.hover >= 0 && cs.hover < n) {
+    const i = cs.hover;
+    const k = candles[i];
+    const x = Math.round(xOf(i)) + 0.5;
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(226,232,240,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, priceTop); ctx.lineTo(x, volBot); ctx.stroke();
+    const hy = Math.max(priceTop, Math.min(priceBot, cs.hoverY));
+    ctx.beginPath(); ctx.moveTo(x0, hy); ctx.lineTo(x1, hy); ctx.stroke();
+    ctx.restore();
+    ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const hp = fmtPx(hi - (hy - priceTop) / (priceBot - priceTop) * (hi - lo));
+    const hw = Math.min(PAD_R - 4, ctx.measureText(hp).width + 8);
+    ctx.fillStyle = '#334155';
+    cRoundRect(ctx, x1 + 2, hy - 7, hw, 14, 3);
+    ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hp, x1 + 6, hy + 0.5);
+
+    if (tip) {
+      const chg = i > 0 && candles[i - 1].c ? (k.c - candles[i - 1].c) / candles[i - 1].c * 100 : 0;
+      const up = k.c >= k.o;
+      let html = '<div class="ct-h">' + fmtCandleTime(k.t, cs.tf) + '</div>' +
+        '<div>시 ' + fmtPx(k.o) + ' · 고 ' + fmtPx(k.h) + '</div>' +
+        '<div>저 ' + fmtPx(k.l) + ' · 종 <b>' + fmtPx(k.c) + '</b> <span style="color:' + (up ? '#14d399' : '#fb7185') + '">' +
+          (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%</span></div>' +
+        '<div class="ct-f">거래량 ' + fmtVolShort(k.v) + '</div>';
+      const fl = fillsByCandle.get(i) || [];
+      if (fl.length) {
+        html += '<div class="ct-fl">' + fl.slice(0, 4).map(f => {
+          const buy = f.side === 'B';
+          return '<div><b style="color:' + (buy ? '#14d399' : '#fb7185') + '">' + (buy ? 'L' : 'S') + '</b> ' +
+            esc(DIR_KO[f.dir] || f.dir || '') + ' ' + fmtNum(f.sz) + ' @ ' + fmtPx(f.px) + '</div>';
+        }).join('') + (fl.length > 4 ? '<div class="ct-f">외 ' + (fl.length - 4) + '건</div>' : '') + '</div>';
+      }
+      tip.innerHTML = html;
+      tip.classList.remove('hidden');
+      if (x > (x0 + x1) / 2) { tip.style.left = '6px'; tip.style.right = 'auto'; }
+      else { tip.style.right = '6px'; tip.style.left = 'auto'; }
+      ctx.textBaseline = 'alphabetic';
+    }
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
+function setChartTf(coin, tf) {
+  const cs = chartOf(coin);
+  if (cs.tf === tf && cs.status === 'ready') return;
+  cs.tf = tf;
+  cs.candles = null;
+  cs.status = 'idle';
+  cs.hover = -1;
+  const block = document.querySelector('.pos-block[data-pcoin="' + coin.replace(/"/g, '') + '"]');
+  if (block) block.querySelectorAll('[data-ctf]').forEach(b => b.classList.toggle('active', b.dataset.ctf === tf));
+  loadChart(coin);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1430,6 +2064,12 @@ document.getElementById('detailFavBtn').onclick = () => toggleFav(state.currentA
 document.getElementById('detailRefreshBtn').onclick = () => { if (state.currentAddr) openWallet(state.currentAddr, false); };
 
 document.getElementById('dPositions').onclick = e => {
+  const tfBtn = e.target.closest('[data-ctf]');
+  if (tfBtn) {
+    const blk = tfBtn.closest('.pos-block');
+    if (blk) setChartTf(blk.dataset.pcoin, tfBtn.dataset.ctf);
+    return;
+  }
   const card = e.target.closest('.pos-card');
   const block = card && card.closest('.pos-block');
   if (block) togglePosCoin(block.dataset.pcoin);
@@ -1480,7 +2120,12 @@ document.getElementById('curveTabs').onclick = e => {
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (state.currentDetail) renderCurve(); }, 200);
+  resizeTimer = setTimeout(() => {
+    if (state.currentDetail) {
+      renderCurve();
+      state.openCoins.forEach(c => drawChart(c));
+    }
+  }, 200);
 });
 
 window.addEventListener('popstate', () => {
