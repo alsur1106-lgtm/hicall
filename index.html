@@ -199,6 +199,33 @@
   }
   .fill-row:last-child { margin-bottom: 0; }
 
+  /* 포지션 클릭 → 그 코인 대기 주문·체결 아코디언 */
+  .pos-block { margin-bottom: 8px; }
+  .pos-block:last-child { margin-bottom: 0; }
+  .pos-block > .item-row { margin-bottom: 0; }
+  .pos-card { cursor: pointer; transition: background 0.15s, box-shadow 0.15s; }
+  .pos-card:hover { background: #1c2434; }
+  .pos-card:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .pos-block.open .pos-card {
+    box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.5);
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+  }
+  .pos-more { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+  .pos-block.open .pos-more { color: var(--accent); }
+  .pos-chev { display: inline-block; font-size: 10px; transition: transform 0.15s; }
+  .pos-block.open .pos-chev { transform: rotate(180deg); }
+  .pos-acc {
+    display: none; padding: 10px; background: rgba(9, 12, 18, 0.55);
+    border: 1px solid var(--border); border-top: none; border-radius: 0 0 10px 10px;
+  }
+  .pos-block.open .pos-acc { display: block; border-color: #2c3b57; }
+  .acc-sec + .acc-sec { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+  .acc-title { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 6px; padding: 0 2px; }
+  .acc-empty { font-size: 12px; color: var(--muted); padding: 4px 2px 2px; }
+  .pos-acc .item-row { margin-bottom: 6px; }
+  .pos-acc .item-row:last-child, .pos-acc .fill-row:last-child { margin-bottom: 0; }
+  .item-row.hl, .fill-row.hl { box-shadow: inset 3px 0 0 var(--accent); background: #1b2434; }
+
   .empty { text-align: center; color: var(--muted); padding: 26px 12px; font-size: 13px; }
   .note { font-size: 11px; color: var(--muted); padding: 4px 2px 0; line-height: 1.6; }
   .toast {
@@ -408,6 +435,7 @@ const state = {
   loadedAt: 0,
   currentAddr: null,
   currentDetail: null,
+  openCoins: new Set(),
   curveTf: 'allTime',
   auto: false,
   pendingRefresh: false,
@@ -849,6 +877,7 @@ async function openWallet(addr, pushHistory) {
     showToast('0x로 시작하는 42자리 지갑 주소를 입력해 주세요.');
     return;
   }
+  if (state.currentAddr !== clean) state.openCoins = new Set();
   state.currentAddr = clean;
   document.getElementById('listView').classList.add('hidden');
   document.getElementById('detailView').classList.remove('hidden');
@@ -980,7 +1009,7 @@ function parseDetail(addr, cs, oo, fills, pf, mids) {
     return d !== 0 ? d : (b.val - a.val);
   });
 
-  const recentFills = (fills || []).slice(0, 30).map(f => ({
+  const recentFills = (fills || []).slice(0, 200).map(f => ({
     coin: f.coin,
     dir: f.dir,
     side: f.side,
@@ -1055,11 +1084,14 @@ function renderDetail() {
   renderPositions();
   renderOrders();
   renderFills();
+  applyCoinHighlight();
 }
 
 function renderPositions() {
   const el = document.getElementById('dPositions');
   const positions = state.currentDetail.positions || [];
+  const allOrders = state.currentDetail.orders || [];
+  const allFills = (state.currentDetail.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
   document.getElementById('posCountBadge').textContent = positions.length ? positions.length + '건' : '';
   if (!positions.length) {
     el.innerHTML = '<div class="empty">현재 보유 중인 포지션이 없습니다.</div>';
@@ -1067,30 +1099,72 @@ function renderPositions() {
   }
   el.innerHTML = positions.map(p => {
     const cls = p.upnl >= 0 ? 'pos-color' : 'neg-color';
+    const cOrders = allOrders.filter(o => o.coin === p.coin);
+    const cFills = allFills.filter(f => f.coin === p.coin);
+    const open = state.openCoins.has(p.coin);
+    const acc = '' +
+      '<div class="acc-sec">' +
+        '<div class="acc-title"><span>대기 주문</span><span>' + cOrders.length + '건</span></div>' +
+        (cOrders.length
+          ? cOrders.map(o => orderRowHtml(o, false)).join('')
+          : '<div class="acc-empty">이 코인 대기 주문 없음</div>') +
+      '</div>' +
+      '<div class="acc-sec">' +
+        '<div class="acc-title"><span>최근 체결</span><span>' + (cFills.length ? cFills.length + '건' : '') + '</span></div>' +
+        (cFills.length
+          ? cFills.slice(0, 12).map(f => fillRowHtml(f, false)).join('')
+          : '<div class="acc-empty">이 코인 최근 체결 없음</div>') +
+      '</div>';
     return '' +
-      '<div class="item-row">' +
-        '<div class="item-top">' +
-          '<div class="coin-badge">' +
-            '<span>' + esc(p.coin) + '</span>' +
-            '<span class="side-pill ' + p.side + '">' + (p.side === 'LONG' ? '롱' : '숏') + '</span>' +
-            '<span class="lev-pill mono">' + p.lev + 'x</span>' +
+      '<div class="pos-block' + (open ? ' open' : '') + '" data-pcoin="' + esc(p.coin) + '">' +
+        '<div class="item-row pos-card" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+          '<div class="item-top">' +
+            '<div class="coin-badge">' +
+              '<span>' + esc(p.coin) + '</span>' +
+              '<span class="side-pill ' + p.side + '">' + (p.side === 'LONG' ? '롱' : '숏') + '</span>' +
+              '<span class="lev-pill mono">' + p.lev + 'x</span>' +
+            '</div>' +
+            '<div style="text-align:right;flex-shrink:0">' +
+              '<div class="mono" style="font-weight:700">' + fmtNum(p.size) + ' ' + esc(p.coin) + '</div>' +
+              '<div class="pos-more">' + fmtUsd(p.value) + ' · 오더 ' + cOrders.length + '건 <span class="pos-chev">▾</span></div>' +
+            '</div>' +
           '</div>' +
-          '<div class="mono" style="font-weight:700;text-align:right">' + fmtNum(p.size) + ' ' + esc(p.coin) +
-            '<div style="font-size:11px;color:var(--muted);font-weight:500">' + fmtUsd(p.value) + '</div></div>' +
+          '<div class="w-grid">' +
+            '<div class="kv"><div class="k">진입 평단</div><div class="v mono">' + fmtPx(p.entry) + '</div></div>' +
+            '<div class="kv"><div class="k">현재가</div><div class="v mono">' + fmtPx(p.mark) + '</div></div>' +
+            '<div class="kv"><div class="k">청산가</div><div class="v mono liq-color">' + fmtPx(p.liq) + '</div></div>' +
+            '<div class="kv"><div class="k">미실현손익</div><div class="v mono ' + cls + '">' + fmtUsd(p.upnl, true) + '</div></div>' +
+          '</div>' +
+          '<div class="item-foot">' +
+            '<span>ROE <b class="mono ' + cls + '">' + (p.roe >= 0 ? '+' : '') + p.roe.toFixed(1) + '%</b></span>' +
+            '<span>펀딩비 <b class="mono">' + fmtUsd(p.funding, true) + '</b></span>' +
+            '<span class="mono">' + fmtKrw(p.upnl) + '</span>' +
+          '</div>' +
         '</div>' +
-        '<div class="w-grid">' +
-          '<div class="kv"><div class="k">진입 평단</div><div class="v mono">' + fmtPx(p.entry) + '</div></div>' +
-          '<div class="kv"><div class="k">현재가</div><div class="v mono">' + fmtPx(p.mark) + '</div></div>' +
-          '<div class="kv"><div class="k">청산가</div><div class="v mono liq-color">' + fmtPx(p.liq) + '</div></div>' +
-          '<div class="kv"><div class="k">미실현손익</div><div class="v mono ' + cls + '">' + fmtUsd(p.upnl, true) + '</div></div>' +
-        '</div>' +
-        '<div class="item-foot">' +
-          '<span>ROE <b class="mono ' + cls + '">' + (p.roe >= 0 ? '+' : '') + p.roe.toFixed(1) + '%</b></span>' +
-          '<span>펀딩비 <b class="mono">' + fmtUsd(p.funding, true) + '</b></span>' +
-          '<span class="mono">' + fmtKrw(p.upnl) + '</span>' +
-        '</div>' +
+        '<div class="pos-acc">' + acc + '</div>' +
       '</div>';
   }).join('');
+}
+
+function orderRowHtml(o, withCoin) {
+  const pctCls = o.diffPct >= 0 ? 'pos-color' : 'neg-color';
+  const pctStr = (o.diffPct >= 0 ? '+' : '') + o.diffPct.toFixed(2) + '%';
+  return '' +
+    '<div class="item-row" data-ocoin="' + esc(o.coin) + '">' +
+      '<div class="item-top">' +
+        '<div class="coin-badge">' +
+          (withCoin ? '<span>' + esc(o.coin) + '</span>' : '') +
+          '<span class="tag ' + o.tag + '">' + o.tag + '</span>' +
+          '<span class="dir-txt">' + o.side + '</span>' +
+        '</div>' +
+        '<div class="mono" style="font-weight:700">' + fmtPx(o.px) +
+          ' <span class="' + pctCls + '" style="font-size:11px">(' + pctStr + ')</span></div>' +
+      '</div>' +
+      '<div class="item-foot">' +
+        '<span class="mono">수량 ' + fmtNum(o.sz) + ' · ' + fmtUsd(o.val) + '</span>' +
+        '<span>' + (o.isTrigger ? '조건 주문' : '일반 주문') + (o.reduceOnly ? ' · 청산전용' : '') + '</span>' +
+      '</div>' +
+    '</div>';
 }
 
 function renderOrders() {
@@ -1101,26 +1175,7 @@ function renderOrders() {
     el.innerHTML = '<div class="empty">걸어둔 익절·손절·추매 주문이 없습니다.</div>';
     return;
   }
-  el.innerHTML = orders.slice(0, 30).map(o => {
-    const pctCls = o.diffPct >= 0 ? 'pos-color' : 'neg-color';
-    const pctStr = (o.diffPct >= 0 ? '+' : '') + o.diffPct.toFixed(2) + '%';
-    return '' +
-      '<div class="item-row">' +
-        '<div class="item-top">' +
-          '<div class="coin-badge">' +
-            '<span>' + esc(o.coin) + '</span>' +
-            '<span class="tag ' + o.tag + '">' + o.tag + '</span>' +
-            '<span class="dir-txt">' + o.side + '</span>' +
-          '</div>' +
-          '<div class="mono" style="font-weight:700">' + fmtPx(o.px) +
-            ' <span class="' + pctCls + '" style="font-size:11px">(' + pctStr + ')</span></div>' +
-        '</div>' +
-        '<div class="item-foot">' +
-          '<span class="mono">수량 ' + fmtNum(o.sz) + ' · ' + fmtUsd(o.val) + '</span>' +
-          '<span>' + (o.isTrigger ? '조건 주문' : '일반 주문') + (o.reduceOnly ? ' · 청산전용' : '') + '</span>' +
-        '</div>' +
-      '</div>';
-  }).join('');
+  el.innerHTML = orders.slice(0, 30).map(o => orderRowHtml(o, true)).join('');
 }
 
 const DIR_KO = {
@@ -1132,6 +1187,25 @@ const DIR_KO = {
   'Short > Long': '숏→롱 전환',
 };
 
+function fillRowHtml(f, withCoin) {
+  const d = new Date(f.time);
+  const tStr = (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+    String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const pnlHtml = f.closedPnl !== 0
+    ? '<span class="mono ' + (f.closedPnl >= 0 ? 'pos-color' : 'neg-color') + '" style="font-weight:700">' + fmtUsd(f.closedPnl, true) + '</span>'
+    : '<span style="color:var(--muted);font-size:11px">진입</span>';
+  return '' +
+    '<div class="fill-row" data-ocoin="' + esc(f.coin) + '">' +
+      '<div style="min-width:0">' +
+        (withCoin ? '<b style="margin-right:5px">' + esc(f.coin) + '</b>' : '') +
+        '<span class="dir-txt">' + esc(DIR_KO[f.dir] || f.dir) + '</span>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:2px" class="mono">' +
+          '체결 ' + fmtPx(f.px) + ' · ' + fmtNum(f.sz) + ' · ' + tStr + '</div>' +
+      '</div>' +
+      '<div style="text-align:right;flex-shrink:0">' + pnlHtml + '</div>' +
+    '</div>';
+}
+
 function renderFills() {
   const el = document.getElementById('dFills');
   const fills = (state.currentDetail.fills || []).slice(0, 20);
@@ -1140,24 +1214,28 @@ function renderFills() {
     el.innerHTML = '<div class="empty">최근 체결 내역이 없습니다.</div>';
     return;
   }
-  el.innerHTML = fills.map(f => {
-    const d = new Date(f.time);
-    const tStr = (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
-      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    const pnlHtml = f.closedPnl !== 0
-      ? '<span class="mono ' + (f.closedPnl >= 0 ? 'pos-color' : 'neg-color') + '" style="font-weight:700">' + fmtUsd(f.closedPnl, true) + '</span>'
-      : '<span style="color:var(--muted);font-size:11px">진입</span>';
-    return '' +
-      '<div class="fill-row">' +
-        '<div style="min-width:0">' +
-          '<b style="margin-right:5px">' + esc(f.coin) + '</b>' +
-          '<span class="dir-txt">' + esc(DIR_KO[f.dir] || f.dir) + '</span>' +
-          '<div style="font-size:11px;color:var(--muted);margin-top:2px" class="mono">' +
-            '체결 ' + fmtPx(f.px) + ' · ' + fmtNum(f.sz) + ' · ' + tStr + '</div>' +
-        '</div>' +
-        '<div style="text-align:right;flex-shrink:0">' + pnlHtml + '</div>' +
-      '</div>';
-  }).join('');
+  el.innerHTML = fills.map(f => fillRowHtml(f, true)).join('');
+}
+
+/* 포지션 클릭 → 그 코인 오더·체결 펼치기 (여러 개 동시에 열 수 있음) */
+function togglePosCoin(coin) {
+  if (!coin) return;
+  if (state.openCoins.has(coin)) state.openCoins.delete(coin);
+  else state.openCoins.add(coin);
+  applyCoinHighlight();
+}
+
+function applyCoinHighlight() {
+  const open = state.openCoins;
+  document.querySelectorAll('#dPositions .pos-block').forEach(b => {
+    const on = open.has(b.dataset.pcoin);
+    b.classList.toggle('open', on);
+    const card = b.querySelector('.pos-card');
+    if (card) card.setAttribute('aria-expanded', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('#dOrders [data-ocoin], #dFills [data-ocoin]').forEach(r => {
+    r.classList.toggle('hl', open.has(r.dataset.ocoin));
+  });
 }
 
 function renderCurve() {
@@ -1346,6 +1424,20 @@ document.getElementById('backBtn').onclick = () => {
 };
 document.getElementById('detailFavBtn').onclick = () => toggleFav(state.currentAddr);
 document.getElementById('detailRefreshBtn').onclick = () => { if (state.currentAddr) openWallet(state.currentAddr, false); };
+
+document.getElementById('dPositions').onclick = e => {
+  const card = e.target.closest('.pos-card');
+  const block = card && card.closest('.pos-block');
+  if (block) togglePosCoin(block.dataset.pcoin);
+};
+document.getElementById('dPositions').onkeydown = e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const card = e.target.closest('.pos-card');
+  const block = card && card.closest('.pos-block');
+  if (!block) return;
+  e.preventDefault();
+  togglePosCoin(block.dataset.pcoin);
+};
 document.getElementById('copyAddrBtn').onclick = async () => {
   if (!state.currentAddr) return;
   const ok = await copyText(state.currentAddr);
