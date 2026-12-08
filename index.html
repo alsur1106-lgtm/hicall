@@ -1712,12 +1712,26 @@ function drawChart(coin) {
   }
 
   /* 평단·청산·대기주문 선 */
+  // 화면에서 6px 안에 붙는 같은 태그 주문은 한 줄로 합쳐 라벨이 쌓이지 않게 한다
+  const mergedNear = [];
+  for (const cl of clusters.near.slice().sort((a, b) => a.px - b.px)) {
+    const y = yOf(cl.px);
+    const last = mergedNear[mergedNear.length - 1];
+    if (last && last.tag === cl.tag && Math.abs(y - last.yOf) < 6) {
+      last.sz += cl.sz;
+      last.count += cl.count;
+      last.pMin = Math.min(last.pMin, cl.pMin);
+      last.pMax = Math.max(last.pMax, cl.pMax);
+    } else {
+      mergedNear.push({ tag: cl.tag, px: cl.px, yOf: y, pMin: cl.pMin, pMax: cl.pMax, sz: cl.sz, count: cl.count });
+    }
+  }
   const levels = [];
   if (pos) {
     if (pos.entry) levels.push({ p: pos.entry, color: '#2dd4bf', kind: 'entry', text: '평단 ' + fmtPx(pos.entry) });
     if (pos.liq) levels.push({ p: pos.liq, color: '#fbbf24', kind: 'liq', text: '청산 ' + fmtPx(pos.liq) });
   }
-  for (const cl of clusters.near) {
+  for (const cl of mergedNear) {
     const col = cl.tag === '익절' ? '#10b981' : cl.tag === '손절' ? '#f43f5e' : cl.tag === '추매' ? '#38bdf8' : '#94a3b8';
     const pTxt = cl.pMax > cl.pMin ? fmtPx(cl.pMin) + '~' + fmtPx(cl.pMax) : fmtPx(cl.px);
     levels.push({
@@ -1763,33 +1777,33 @@ function drawChart(coin) {
     if (pa !== pb) return pb - pa;
     return (b.sz || 0) - (a.sz || 0);
   }).slice(0, 12).sort((a, b) => yOf(a.p) - yOf(b.p));
-  const GAP = 15.5;
-  let prev = priceTop + 6;
+  const GAP = 16;
+  let prev = priceTop + 7;
   for (const lv of labelItems) {
     lv.y = yOf(lv.p);
     lv.ly = Math.max(lv.y, prev);
     prev = lv.ly + GAP;
   }
-  let next = priceBot - 6;
+  let next = priceBot - 7;
   for (let i = labelItems.length - 1; i >= 0; i--) {
     labelItems[i].ly = Math.min(labelItems[i].ly, next);
     next = labelItems[i].ly - GAP;
   }
-  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '9.5px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", ui-monospace, monospace';
   ctx.textBaseline = 'middle';
   const maxLabelW = plotW * 0.72;
   for (const lv of labelItems) {
-    lv.ly = Math.max(priceTop + 6, Math.min(priceBot - 6, lv.ly));
+    lv.ly = Math.max(priceTop + 7, Math.min(priceBot - 7, lv.ly));
     const txt = fitText(ctx, lv.text, maxLabelW);
     const tw = ctx.measureText(txt).width;
     const lx = x0 + 2;
     ctx.fillStyle = 'rgba(9,12,18,0.92)';
-    cRoundRect(ctx, lx, lv.ly - 6.5, tw + 8, 13, 3);
+    cRoundRect(ctx, lx, lv.ly - 7, tw + 8, 14, 3);
     ctx.fill();
     ctx.globalAlpha = 0.75;
     ctx.strokeStyle = lv.color;
     ctx.lineWidth = 1;
-    cRoundRect(ctx, lx, lv.ly - 6.5, tw + 8, 13, 3);
+    cRoundRect(ctx, lx, lv.ly - 7, tw + 8, 14, 3);
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.fillStyle = lv.color;
@@ -1821,25 +1835,25 @@ function drawChart(coin) {
     }
     return out;
   };
-  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '9.5px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", ui-monospace, monospace';
   const topBadges = badgeLabels('top');
   topBadges.forEach((b, i) => {
     const txt = fitText(ctx, b.text, plotW * 0.8);
     const tw = ctx.measureText(txt).width;
-    const y = priceTop + 8 + i * 13;
+    const y = priceTop + 9 + i * 15;
     ctx.fillStyle = 'rgba(9,12,18,0.9)';
-    cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.fill();
-    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.stroke(); ctx.globalAlpha = 1;
+    cRoundRect(ctx, x0 + 2, y - 7, tw + 8, 14, 3); ctx.fill();
+    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 7, tw + 8, 14, 3); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = b.color; ctx.textAlign = 'left'; ctx.fillText(txt, x0 + 6, y + 0.5);
   });
   const botBadges = badgeLabels('bot');
   botBadges.forEach((b, i) => {
     const txt = fitText(ctx, b.text, plotW * 0.8);
     const tw = ctx.measureText(txt).width;
-    const y = priceBot - 8 - i * 13;
+    const y = priceBot - 9 - i * 15;
     ctx.fillStyle = 'rgba(9,12,18,0.9)';
-    cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.fill();
-    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 6, tw + 8, 12, 3); ctx.stroke(); ctx.globalAlpha = 1;
+    cRoundRect(ctx, x0 + 2, y - 7, tw + 8, 14, 3); ctx.fill();
+    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.75; cRoundRect(ctx, x0 + 2, y - 7, tw + 8, 14, 3); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = b.color; ctx.textAlign = 'left'; ctx.fillText(txt, x0 + 6, y + 0.5);
   });
 
