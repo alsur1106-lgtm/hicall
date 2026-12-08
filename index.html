@@ -180,6 +180,7 @@
   .chart-stat {
     position: absolute; font-size: 10px; color: var(--muted);
     font-family: 'JetBrains Mono', ui-monospace, monospace; pointer-events: none;
+    background: rgba(11, 14, 20, 0.82); padding: 2px 6px; border-radius: 5px;
   }
 
   .item-row { background: var(--surface2); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
@@ -1209,8 +1210,8 @@ function renderCurve() {
   // 구간 변동 요약
   const stat = document.createElement('div');
   stat.className = 'chart-stat';
-  stat.style.left = '6px';
-  stat.style.bottom = '30px';
+  stat.style.left = '4px';
+  stat.style.bottom = '28px';
   stat.style.color = chg >= 0 ? '#14d399' : '#fb7185';
   stat.textContent = '구간 ' + fmtUsd(chg, true) + ' / 현재 ' + fmtUsd(last, true);
   box.appendChild(stat);
