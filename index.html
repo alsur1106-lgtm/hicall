@@ -1733,10 +1733,12 @@ function drawChart(coin) {
   }
   for (const cl of mergedNear) {
     const col = cl.tag === '익절' ? '#10b981' : cl.tag === '손절' ? '#f43f5e' : cl.tag === '추매' ? '#38bdf8' : '#94a3b8';
-    const pTxt = cl.pMax > cl.pMin ? fmtPx(cl.pMin) + '~' + fmtPx(cl.pMax) : fmtPx(cl.px);
+    const pTxt = cl.pMax > cl.pMin
+      ? '(' + fmtPx(cl.pMin) + '~' + fmtPx(cl.pMax).replace('$', '') + ')'
+      : '(' + fmtPx(cl.px) + ')';
     levels.push({
       p: cl.px, color: col, kind: 'order', tag: cl.tag, count: cl.count, sz: cl.sz,
-      text: cl.tag + ' ' + fmtNum(cl.sz) + ' (' + pTxt + ')',
+      text: cl.tag + ' ' + fmtNum(cl.sz) + ' ' + pTxt,
     });
   }
 
@@ -1791,7 +1793,7 @@ function drawChart(coin) {
   }
   ctx.font = '9.5px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", ui-monospace, monospace';
   ctx.textBaseline = 'middle';
-  const maxLabelW = plotW * 0.72;
+  const maxLabelW = plotW * 0.82;
   for (const lv of labelItems) {
     lv.ly = Math.max(priceTop + 7, Math.min(priceBot - 7, lv.ly));
     const txt = fitText(ctx, lv.text, maxLabelW);
