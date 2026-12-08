@@ -1866,7 +1866,7 @@ function drawChart(coin) {
       else { y = yOf(k.h) - 12 - shortStack * 13; shortStack++; }
       y = Math.max(priceTop + 8, Math.min(priceBot - 8, y));
       const rad = W < 420 ? 4.9 : 5.8;
-      const x = Math.max(x0 + rad, Math.min(x1 - rad, xOf(idx)));
+      const x = Math.max(x0 + rad, Math.min(x1 - rad - 3, xOf(idx)));
       ctx.beginPath();
       ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fillStyle = isBuy ? '#14d399' : '#fb7185';
