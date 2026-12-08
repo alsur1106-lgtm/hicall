@@ -793,6 +793,9 @@ function renderList() {
     const label = getLabel(w.addr, w.name);
     const pnlCls = pos.upnl >= 0 ? 'pos-color' : 'neg-color';
     const allCls = w.allPnl >= 0 ? 'pos-color' : 'neg-color';
+    const short = shortAddr(w.addr);
+    const sub = (label === short ? '' : esc(short) + ' · ') +
+      '누적 <span class="' + allCls + '">' + fmtUsd(w.allPnl, true) + '</span>';
     return '' +
       '<div class="w-card" data-act="open" data-addr="' + w.addr + '">' +
         '<div class="w-top">' +
@@ -800,8 +803,7 @@ function renderList() {
             '<span class="rank mono">' + (i + 1) + '</span>' +
             '<div class="w-id">' +
               '<div class="w-name">' + esc(label) + '</div>' +
-              '<div class="w-addr mono">' + shortAddr(w.addr) +
-                ' · 누적 <span class="' + allCls + '">' + fmtUsd(w.allPnl, true) + '</span></div>' +
+              '<div class="w-addr mono">' + sub + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="w-right">' +
