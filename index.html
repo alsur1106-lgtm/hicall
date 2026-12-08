@@ -230,14 +230,15 @@
   .cchart { position: relative; width: 100%; margin: 0 0 2px; }
   .cchart canvas { display: block; width: 100%; height: 244px; touch-action: pan-y; cursor: crosshair; }
   .cchart canvas.dragging { cursor: grabbing; }
-  .cchart .czoom { position: absolute; top: 2px; right: 2px; display: flex; gap: 3px; z-index: 3; }
-  .cchart .czoom button {
-    background: rgba(8, 11, 17, 0.82); border: 1px solid var(--border); color: #a7b3c8;
-    border-radius: 6px; min-width: 24px; height: 21px; padding: 0 5px;
-    font-size: 11px; font-weight: 700; font-family: inherit; line-height: 1; cursor: pointer;
+  .chart-ctl { display: flex; align-items: center; gap: 6px; }
+  .czoom { display: flex; gap: 3px; }
+  .czoom button {
+    background: var(--surface2); border: 1px solid var(--border); color: #a7b3c8;
+    border-radius: 5px; min-width: 22px; height: 19px; padding: 0 5px;
+    font-size: 10px; font-weight: 700; font-family: inherit; line-height: 1.2; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
   }
-  .cchart .czoom button:active { background: var(--accent); border-color: var(--accent); color: #05201b; }
+  .czoom button:active { background: var(--accent); border-color: var(--accent); color: #05201b; }
   .ctip {
     position: absolute; top: 3px; background: rgba(8, 11, 17, 0.95);
     border: 1px solid #2c3b57; border-radius: 8px; padding: 6px 8px;
@@ -1142,11 +1143,6 @@ function renderPositions() {
       '<div class="acc-sec">' +
         chartHeadHtml(p.coin) +
         '<div class="cchart" data-ccoin="' + esc(p.coin) + '">' +
-          '<div class="czoom">' +
-            '<button type="button" data-czoom="in" aria-label="확대">+</button>' +
-            '<button type="button" data-czoom="out" aria-label="축소">−</button>' +
-            '<button type="button" data-czoom="reset" aria-label="최근 봉으로 돌아가기">최신</button>' +
-          '</div>' +
           '<canvas></canvas>' +
           '<div class="ctip hidden"></div>' +
         '</div>' +
@@ -1382,7 +1378,15 @@ function chartHeadHtml(coin) {
   const tabs = CHART_TFS.map(t =>
     '<button type="button" data-ctf="' + t.id + '" class="' + (cs.tf === t.id ? 'active' : '') + '">' + t.id + '</button>'
   ).join('');
-  return '<div class="acc-title"><span>캔들차트</span><span class="ctf-tabs">' + tabs + '</span></div>';
+  return '<div class="acc-title"><span>캔들차트</span>' +
+    '<span class="chart-ctl">' +
+      '<span class="ctf-tabs">' + tabs + '</span>' +
+      '<span class="czoom">' +
+        '<button type="button" data-czoom="in" aria-label="확대">+</button>' +
+        '<button type="button" data-czoom="out" aria-label="축소">−</button>' +
+        '<button type="button" data-czoom="reset" aria-label="최근 봉으로 돌아가기">최신</button>' +
+      '</span>' +
+    '</span></div>';
 }
 
 function chartBoxOf(coin) {
