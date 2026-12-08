@@ -1628,15 +1628,21 @@ function drawChart(coin) {
   /* 축·그리드 */
   ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textBaseline = 'middle';
-  for (let g = 0; g <= 4; g++) {
-    const v = hi - (hi - lo) * g / 4;
-    const y = Math.round(yOf(v)) + 0.5;
-    ctx.strokeStyle = 'rgba(255,255,255,0.055)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-    ctx.fillStyle = '#6b7891';
-    ctx.textAlign = 'left';
-    ctx.fillText(fmtPx(v), x1 + 5, y);
+  const rawStep = (hi - lo) / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
+  const nrm = rawStep / mag;
+  const stepP = (nrm <= 1 ? 1 : nrm <= 2 ? 2 : nrm <= 2.5 ? 2.5 : nrm <= 5 ? 5 : 10) * mag;
+  if (stepP > 0) {
+    const startV = Math.ceil(lo / stepP - 1e-9) * stepP;
+    for (let v = startV, gi = 0; v <= hi + 1e-9 && gi < 20; v += stepP, gi++) {
+      const y = Math.round(yOf(v)) + 0.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      ctx.fillStyle = '#6b7891';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtPx(v), x1 + 5, y);
+    }
   }
   const stepI = Math.max(1, Math.ceil(n / 4.4));
   ctx.textBaseline = 'alphabetic';
@@ -1751,34 +1757,39 @@ function drawChart(coin) {
     ctx.restore();
   }
 
-  /* 라벨 겹침 정리 */
-  inLine.sort((a, b) => yOf(a.p) - yOf(b.p));
-  const GAP = 12.5;
-  let prev = priceTop + 5;
-  for (const lv of inLine) {
+  /* 라벨 겹침 정리 (라벨은 많으면 12개까지만) */
+  const labelItems = inLine.slice().sort((a, b) => {
+    const pa = a.kind === 'order' ? 0 : 1, pb = b.kind === 'order' ? 0 : 1;
+    if (pa !== pb) return pb - pa;
+    return (b.sz || 0) - (a.sz || 0);
+  }).slice(0, 12).sort((a, b) => yOf(a.p) - yOf(b.p));
+  const GAP = 14;
+  let prev = priceTop + 6;
+  for (const lv of labelItems) {
     lv.y = yOf(lv.p);
     lv.ly = Math.max(lv.y, prev);
     prev = lv.ly + GAP;
   }
-  let next = priceBot - 5;
-  for (let i = inLine.length - 1; i >= 0; i--) {
-    inLine[i].ly = Math.min(inLine[i].ly, next);
-    next = inLine[i].ly - GAP;
+  let next = priceBot - 6;
+  for (let i = labelItems.length - 1; i >= 0; i--) {
+    labelItems[i].ly = Math.min(labelItems[i].ly, next);
+    next = labelItems[i].ly - GAP;
   }
   ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textBaseline = 'middle';
   const maxLabelW = plotW * 0.72;
-  for (const lv of inLine) {
+  for (const lv of labelItems) {
+    lv.ly = Math.max(priceTop + 6, Math.min(priceBot - 6, lv.ly));
     const txt = fitText(ctx, lv.text, maxLabelW);
     const tw = ctx.measureText(txt).width;
     const lx = x0 + 2;
-    ctx.fillStyle = 'rgba(9,12,18,0.9)';
-    cRoundRect(ctx, lx, lv.ly - 6, tw + 8, 12, 3);
+    ctx.fillStyle = 'rgba(9,12,18,0.92)';
+    cRoundRect(ctx, lx, lv.ly - 6.5, tw + 8, 13, 3);
     ctx.fill();
     ctx.globalAlpha = 0.75;
     ctx.strokeStyle = lv.color;
     ctx.lineWidth = 1;
-    cRoundRect(ctx, lx, lv.ly - 6, tw + 8, 12, 3);
+    cRoundRect(ctx, lx, lv.ly - 6.5, tw + 8, 13, 3);
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.fillStyle = lv.color;
