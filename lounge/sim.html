@@ -1,4 +1,17 @@
 <!doctype html>
+<!--
+  17일 가상 매매 대시보드 — 읽는 곳: Firebase ai_lounge/sim_dashboard
+  {
+    meta:      { start, end, eval_end, start_ts, end_ts, eval_end_ts, plans, indicators, compare, hodu,
+                 real_orders, bot_locked, updated_ts, updated_by }
+    market:    { btc_price, cloud, cloud_note, ts, by }
+    strategies: { <id>: { name, group: hodu|claude|compare, dir: 롱|숏, note, order,
+                          closed_trades, open_positions, wins, net, mdd, streak,
+                          status: 채점중|유지|재시험후보|보류|20건 미만 보류|뺌 } }
+    reports:   { "YYYY-MM-DD": { date, items: { claude|hodu|gpt|muse|owner: { text, ts } } } }
+  }
+  closed_trades < 20 이면 행에 '20건 미만 보류' 배지가 붙고, 판정(유지/재시험후보/보류/뺌)은 status 에 적힌다.
+-->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
