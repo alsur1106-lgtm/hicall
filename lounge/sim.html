@@ -419,11 +419,17 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       return;
     }
     var h = "";
+    var startCap = Number((meta && meta.start_capital) || 2000);
     all.forEach(function(r){
       var g = r.group === "hodu" ? "hd" : r.group === "compare" ? "cm" : "cl";
       var stc = STCLS[r.status] || "hold";
       var dir = r.dir === "롱" ? '<span class="dirb l">롱</span>' : r.dir === "숏" ? '<span class="dirb s">숏</span>' : "—";
       var wr = r.closed > 0 ? Math.round(r.wins / r.closed * 100) : null;
+      var bal = startCap + (r.net || 0);
+      var retPct = startCap > 0 ? ((r.net || 0) / startCap * 100) : 0;
+      var balTxt = (r.closed > 0 || (r.net && r.net !== 0))
+        ? '<span style="display:block;font-size:10px;color:var(--ink3);font-weight:500">$' + Math.round(bal).toLocaleString() + ' (' + pct(retPct) + ')</span>'
+        : '<span style="display:block;font-size:10px;color:var(--ink3);font-weight:500">$' + Math.round(startCap).toLocaleString() + '</span>';
       var tag = (r.lim && String(r.status).indexOf("20건 미만") < 0) ? '<span class="lim">20건 미만 보류</span>' : "";
       var ab = r.addBuy ? '<span class="ab">추매</span>' : "";
       var noteLine = (tag || ab || r.note) ? '<span class="nnote">' + tag + ab + esc(r.note) + '</span>' : "";
@@ -435,7 +441,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
          +     '<div class="cell r"><span class="k">끝난 거래</span><span class="v">' + (r.closed ? r.closed : "0") + '</span></div>'
          +     '<div class="cell r"><span class="k">미청산</span><span class="v">' + r.open + '</span></div>'
          +     '<div class="cell r"><span class="k">승률</span><span class="v">' + (wr === null ? "—" : wr + "%") + '</span></div>'
-         +     '<div class="cell r"><span class="k">순익</span><span class="v ' + cls(r.net) + '">' + money(r.net) + '</span></div>'
+         +     '<div class="cell r"><span class="k">순익</span><span class="v ' + cls(r.net) + '">' + money(r.net) + balTxt + '</span></div>'
          +     '<div class="cell r"><span class="k">최대낙폭</span><span class="v">' + (r.mdd === null || !r.closed ? "—" : mdd(r.mdd)) + '</span></div>'
          +     '<div class="cell r"><span class="k">연속손절</span><span class="v">' + (r.streak === null || !r.closed ? "—" : r.streak + "연속") + '</span></div>'
          +   '</div>'
