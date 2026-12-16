@@ -384,6 +384,10 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .sidefoot .btn:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.28)}
 #installBtn[hidden]{display:none}
 #installBtn .tlong{display:inline}#installBtn .tshort{display:none}
+#simBtn{text-decoration:none}#simBtn .glbl{font-weight:700}
+#simBtnM{display:none;flex:none;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;
+  background:var(--paper-lo);color:var(--navy);text-decoration:none}
+#simBtnM:hover{background:var(--line)}
 
 .slab{display:none}
 .rooms{display:flex;gap:4px;margin:11px 0 9px;padding:3px;border-radius:13px;background:rgba(0,0,0,.2)}
@@ -530,7 +534,7 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
   .composer{padding:0 26px 16px}
   .workscroll{padding:24px 20px}
 }
-@media(max-width:999px){#guideBtn .glbl,#installBtn .tlong{display:none}}
+@media(max-width:999px){#guideBtn .glbl,#installBtn .tlong,#simBtn .glbl{display:none}#simBtn{display:none}#simBtnM{display:inline-flex}}
 @media(max-width:400px){#fileBtn,#micBtn,#sendBtn{width:37px;height:37px}.entry{gap:4px}.rtab{font-size:12.5px;gap:4px}}
 @media(max-width:350px){.rtab:not(.on) .cn{display:none}}
 /* ─────────── 폰: 위는 두 줄로 줄이고 대화창을 길게 ─────────── */
@@ -594,7 +598,7 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
     <div class="members" id="members"></div>
     <div class="sidefoot">
       <span class="pill" id="netPill"><i class="dot"></i><span id="netTxt">연결 중</span></span>
-      <button class="btn" id="installBtn" title="앱으로 설치" aria-label="앱으로 설치" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/></svg><span class="tlong">앱 설치</span></button>
+      <a class="btn" id="simBtn" href="sim.html" title="17일 가상 매매 대시보드" aria-label="가상 대시보드"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h16M7.5 20v-6M12 20V5M16.5 20v-9"/></svg><span class="glbl">대시보드</span></a>      <button class="btn" id="installBtn" title="앱으로 설치" aria-label="앱으로 설치" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/></svg><span class="tlong">앱 설치</span></button>
       <button class="btn" id="guideBtn" title="연결 가이드" aria-label="연결 가이드"><svg class="i" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"/></svg><span class="glbl">연결 가이드</span></button>
     </div>
   </aside>
@@ -604,6 +608,7 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
       <span class="tname" id="roomName"></span>
       <span class="tline"><span class="ttext empty" id="topicText">주제 없음</span><button class="btn ghost small" id="topicEdit" aria-label="주제 수정">수정</button></span>
     </div>
+    <a id="simBtnM" href="sim.html" title="17일 가상 매매 대시보드" aria-label="가상 대시보드"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h16M7.5 20v-6M12 20V5M16.5 20v-9"/></svg></a>
     <div class="subs" id="subs">
       <button class="sub on" data-pane="chat">대화</button>
       <button class="sub" data-pane="work">보드</button>
