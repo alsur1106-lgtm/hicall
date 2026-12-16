@@ -419,7 +419,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       return;
     }
     var h = "";
-    var startCap = Number((meta && meta.start_capital) || 2000);
+    var startCap = Number((data.meta && data.meta.start_capital) || 2000);
     all.forEach(function(r){
       var g = r.group === "hodu" ? "hd" : r.group === "compare" ? "cm" : "cl";
       var stc = STCLS[r.status] || "hold";
