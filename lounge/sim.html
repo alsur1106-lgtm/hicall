@@ -402,7 +402,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       if(wm > 0) wait.push("비교 " + wm + "종");
     }
     var t = "전체 " + shown + "종 표시 중";
-    if(wait.length) t += " · " + wait.join("·") + " 대기";
+    if(wait.length) t += " · " + wait.join(" · ") + " 대기";
     var p = $("#scopePill");
     if(p) p.textContent = t;
   }
