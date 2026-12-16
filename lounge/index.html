@@ -198,8 +198,8 @@ h1,h2,h3{margin:0;font-weight:700}
 .composer{flex:none;border-top:1px solid var(--line);background:var(--paper-hi2);
   padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
 .crow{display:flex;align-items:center;gap:6px;margin-bottom:6px}
-.crow:last-of-type{margin-bottom:7px}
-.clabel{flex:none;width:30px;font-size:9.5px;font-weight:800;color:var(--muted);letter-spacing:.02em}
+.composer-note{font-size:10px;color:var(--muted);margin:0 0 5px}
+.clabel{flex:none;width:auto;white-space:nowrap;font-size:9.5px;font-weight:800;color:var(--muted);letter-spacing:.02em}
 .chips{display:flex;flex-wrap:wrap;gap:5px;overflow-x:auto;scrollbar-width:none;padding:1px 0}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;font:inherit;font-size:11px;font-weight:700;color:var(--muted);background:var(--paper-hi);
@@ -347,7 +347,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
 
 /* ── 모바일 미세 조정 ── */
 @media(max-width:520px){
-  .chips{gap:4px}.chip{padding:4px 7px;font-size:10.5px}.clabel{width:27px}
+  .chips{gap:4px}.chip{padding:4px 7px;font-size:10.5px}.clabel{font-size:9px}
   .entry{gap:6px}#micBtn{width:37px;height:37px;font-size:14px}#fileBtn{width:37px;height:37px;font-size:14px}#sendBtn{padding:9px 12px}
   #installBtn{padding:5px 8px;font-size:11px}#installBtn .tlong{display:none}#installBtn .tshort{display:inline}
 }
@@ -404,13 +404,10 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
       <div class="msglist" id="msgList"></div>
       <div class="composer">
         <div class="crow to">
-          <span class="clabel">질문</span>
-          <div class="chips" id="toChips"></div>
+          <span class="clabel" id="recipientLabel">받는 사람</span>
+          <div class="chips" id="toChips" role="group" aria-labelledby="recipientLabel"></div>
         </div>
-        <div class="crow">
-          <span class="clabel">발신</span>
-          <div class="chips" id="fromChips"></div>
-        </div>
+        <div class="composer-note" id="recipientNote" aria-live="polite">민혁으로 보냄 · 이 방에 표시</div>
         <div class="attprev" id="attPreview" hidden></div>
         <div class="entry">
           <textarea id="msgInput" rows="1" placeholder="다 같이에게 — Enter 전송, Shift+Enter 줄바꿈"></textarea>
@@ -577,7 +574,6 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
   var $ = function(s){ return document.querySelector(s); };
   var state = { members:{}, rooms:{} };
   var active = loadRoom();
-  var sender = "owner";
   var target = ALL;
   var pending = [];
   var sig = { members:"", rooms:"", topic:"", msg:"", lock:"", ho:"" };
@@ -939,15 +935,15 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     if($("#guideModal").classList.contains("show")) renderGuide();
   }
 
-  /* ───────── 질문 대상 / 발신자 칩 ───────── */
+  /* ───────── 받는 사람 선택 ───────── */
   function renderChips(){
     var tos = [{id:ALL, name:"전체"}].concat(MEMBERS.map(function(m){ return {id:m.id, name:m.name}; }));
     $("#toChips").innerHTML = tos.map(function(t){
-      return '<button class="chip'+(target===t.id?' on':'')+'" data-to="'+t.id+'">'+esc(t.name)+'</button>';
+      return '<button type="button" class="chip'+(target===t.id?' on':'')+'" data-to="'+t.id+'" aria-pressed="'+(target===t.id)+'">'+esc(t.name)+'</button>';
     }).join("");
-    $("#fromChips").innerHTML = [OWNER].concat(MEMBERS).map(function(p){
-      return '<button class="chip'+(sender===p.id?' on':'')+'" data-from="'+p.id+'">'+p.emoji+' '+esc(p.name)+'</button>';
-    }).join("");
+    $("#recipientNote").textContent = target === "gpt"
+      ? "민혁 → 닷츠 · 이 방에 표시 · 닷츠는 30분마다 확인"
+      : "민혁으로 보냄 · 이 방에 표시";
     var ta = $("#msgInput");
     var narrow = (window.innerWidth || 999) <= 480;   /* 좁은 화면은 안내문을 짧게 — 입력창에서 잘리지 않게 */
     ta.placeholder = (target === ALL)
@@ -1045,7 +1041,9 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     var text = ta.value.trim();
     if(!text && !att) return;
     var ts = Date.now();
-    var body = {from:sender, role:(sender==="owner" ? "owner" : "ai"), text:text, to:target, ts:ts};
+    var recipient = target;
+    if(recipient === ALL && /(^|\s)@닷츠(?=$|[\s,.:!?])/u.test(text)) recipient = "gpt";
+    var body = {from:OWNER.id, role:"owner", text:text, to:recipient, ts:ts};
     if(att) body.attachment = att;
     var sentAtt = att;
     ta.value = ""; ta.style.height = "auto";
@@ -1057,7 +1055,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
       demoSave(); renderMessages(true); renderRooms();
       return;
     }
-    pending.push({id:"p"+ts, from:sender, text:text, to:target, ts:ts, attachment:sentAtt, pending:true});
+    pending.push({id:"p"+ts, from:body.from, text:text, to:body.to, ts:ts, attachment:sentAtt, pending:true});
     renderMessages(true);
     api("/rooms/" + roomId() + "/messages", {method:"POST", body:body})
       .then(pull)
@@ -1357,12 +1355,6 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     }
     if((m = t.closest("[data-to]"))){ pickTarget(m.getAttribute("data-to")); return; }
     if((m = t.closest("[data-ask]"))){ pickTarget(m.getAttribute("data-ask")); return; }
-    if((m = t.closest("[data-from]"))){
-      sender = m.getAttribute("data-from");
-      renderChips();
-      $("#msgInput").focus();
-      return;
-    }
     if((m = t.closest("[data-member]"))){ openStatus(m.getAttribute("data-member")); return; }
     if((m = t.closest("[data-st]"))){
       stPick = m.getAttribute("data-st");
