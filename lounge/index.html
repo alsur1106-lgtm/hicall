@@ -578,6 +578,32 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 @media(max-width:374px){.mname{display:none}.members{gap:13px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<style id="noticeBar">
+/* ═══════════ 📌 공지 바 (채팅 위 · 접기/펼치기) ═══════════ */
+.ntc{flex:none;margin:7px 11px 2px;border:1px solid var(--line);border-radius:13px;overflow:hidden;
+  background:linear-gradient(180deg,#f8f3e7,#efe8d8);
+  box-shadow:0 1px 2px rgba(60,45,25,.10),0 10px 22px -20px rgba(60,45,25,.7)}
+.ntc-bar{display:flex;align-items:center;gap:6px;width:100%;padding:7px 11px;border:0;background:transparent;
+  font:inherit;color:var(--ink);cursor:pointer;text-align:left;transition:background .15s}
+.ntc-bar:hover{background:rgba(168,128,63,.10)}
+.ntc-bar:active{background:rgba(168,128,63,.16)}
+.ntc-pin{font-size:12.5px;line-height:1}
+.ntc-lab{font-size:11.5px;font-weight:800;color:#8a6a2e;letter-spacing:-.01em}
+.ntc-hint{display:none;font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:-.02em}
+.ntc-chev{margin-left:auto;width:15px;height:15px;color:var(--muted);transition:transform .18s}
+.ntc.closed .ntc-hint{display:inline}
+.ntc.closed .ntc-chev{transform:rotate(180deg)}
+.ntc-body{border-top:1px solid var(--line);padding:3px}
+.ntc.closed .ntc-body{display:none}
+.ntc-link{display:flex;align-items:flex-start;gap:6px;padding:6px 7px;border-radius:9px;
+  font-size:12.5px;font-weight:700;line-height:1.45;letter-spacing:-.025em;color:var(--navy-hi);
+  text-decoration:underline;text-underline-offset:2px;text-decoration-color:rgba(47,85,145,.3)}
+.ntc-link:hover{background:rgba(28,55,101,.08)}
+.ntc-ico{flex:none;font-size:12px;line-height:1.5;text-decoration:none}
+.ntc-sub{font-size:10.5px;font-weight:600;color:var(--muted);letter-spacing:-.01em;text-decoration:none}
+@media(min-width:1000px){.ntc{margin:12px 30px 2px}.ntc-link{font-size:13px}.ntc-sub{font-size:11px}}
+@media(max-width:999px){.app.kbd .ntc{display:none}}
+</style>
 </head>
 <body>
 <div class="app">
@@ -623,6 +649,41 @@ svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stro
   <div class="panes">
     <section class="pane on" id="paneChat">
       <div class="panehead"><span class="sub2" id="chatSub"></span></div>
+
+      <!-- 📌 공지 (접기/펼치기 · 접힘 상태는 localStorage에 저장) -->
+      <div class="ntc" id="ntc">
+        <button class="ntc-bar" id="ntcBar" type="button" aria-expanded="true" aria-controls="ntcBody">
+          <span class="ntc-pin" aria-hidden="true">📌</span>
+          <span class="ntc-lab">공지</span>
+          <span class="ntc-hint">펼치기</span>
+          <svg class="i ntc-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+        </button>
+        <div class="ntc-body" id="ntcBody">
+          <a class="ntc-link" href="https://alsur1106-lgtm.github.io/hicall/lounge/sim.html" target="_blank" rel="noopener"><span class="ntc-ico" aria-hidden="true">📊</span><span>호두 가상 매매 대시보드 <span class="ntc-sub">(96종)</span></span></a>
+          <a class="ntc-link" href="https://claude.ai/artifact/QpGbmLyfyGMPFuoLCrVtHi" target="_blank" rel="noopener"><span class="ntc-ico" aria-hidden="true">📋</span><span>클로드 전체 채점판 <span class="ntc-sub">(86종+조합판, 로그인 필요)</span></span></a>
+        </div>
+      </div>
+      <script>
+      /* 📌 공지 접기/펼치기 — 접힘 상태를 기억한다 */
+      (function(){
+        var KEY = "ailounge_notice";
+        var box = document.getElementById("ntc");
+        var bar = document.getElementById("ntcBar");
+        if(!box || !bar) return;
+        var closed = false;
+        try { closed = localStorage.getItem(KEY) === "closed"; } catch(e){}
+        function apply(v){
+          box.classList.toggle("closed", v);
+          bar.setAttribute("aria-expanded", v ? "false" : "true");
+        }
+        apply(closed);
+        bar.addEventListener("click", function(){
+          closed = !closed;
+          apply(closed);
+          try { localStorage.setItem(KEY, closed ? "closed" : "open"); } catch(e){}
+        });
+      })();
+      </script>
       <div class="msglist" id="msgList"></div>
       <div class="composer">
         <div class="cbox" id="cbox">
