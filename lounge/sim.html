@@ -8,7 +8,11 @@
     strategies: { <id>: { name, group: hodu|claude|compare, dir: 롱|숏, note, order,
                           add_buy: true|false,
                           closed_trades, open_positions, wins, net, mdd(달러), streak,
-                          status: 채점중|유지|재시험후보|보류|20건 미만 보류|뺌 } }
+                          status: 채점중|유지|재시험후보|보류|20건 미만 보류|뺌,
+                          pos: { t, first, avg, qty, usd, adds, adds_max, mark, mark_ts, pl, pct, worst, tp, sl, next_add } | 없음,
+                          last: [ { t, end, px, res: 익절|손절, pl, adds } ] (최근 5개, 새것부터) } }
+  행을 누르면 pos(지금 포지션)와 last(최근 끝난 거래)가 펼쳐진다. 둘 다 선택 항목이라 없으면 안내 문구만 나온다.
+  상단 갱신 시각은 meta.updated_ts 와 strategies 각 칸 ts 중 가장 최신값이다.
   net·mdd 는 달러다(mdd -100 = -$100 로 표시). add_buy 가 true 이거나 note 에 추매(추매 없음 제외)가 있으면 '추매' 배지가 붙는다.
   상단 종수는 strategies 개수를 세어 '전체 N종 표시 중 · 클로드 X종·비교 Y종 대기'로 계산한다(X = meta.plans − 표시 중인 클로드 종수, Y = meta.compare − 표시 중인 비교 종수).
     reports:   { "YYYY-MM-DD": { date, items: { claude|hodu|gpt|muse|owner: { text, ts } } } }
@@ -149,6 +153,31 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
   .cell.stc .st{display:inline-block}
 }
 
+/* ── 행 펼침: 지금 포지션 ── */
+.row.tap{cursor:pointer}
+.row.tap:hover{background:var(--paper-hi2)}
+.row.tap:focus-visible{outline:2px solid var(--navy-hi);outline-offset:-2px}
+.row.on{background:var(--paper-hi2)}
+.chev{display:inline-block;width:6px;height:6px;margin:0 3px 2px 7px;border:solid var(--muted);border-width:0 1.8px 1.8px 0;transform:rotate(45deg);transition:transform .15s}
+.row.on .chev{transform:rotate(225deg);margin-bottom:-1px}
+.opl{display:block;font-size:10px;font-weight:700}
+.tip{padding:8px 14px;font-size:11.5px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line)}
+.det{padding:11px 14px 13px;background:var(--paper-hi2);border-top:1px dashed var(--line)}
+.dh{display:flex;flex-wrap:wrap;align-items:center;gap:7px;font-size:12.5px;font-weight:800}
+.dh .when{font-size:11px;font-weight:600;color:var(--muted)}
+.dpl{margin-top:6px;font-size:22px;font-weight:800;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}
+.dpl small{font-size:13px;margin-left:6px}
+.dg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px;margin-top:10px}
+.dg .k{display:block;font-size:10.5px;font-weight:700;color:var(--muted)}
+.dg .v{display:block;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.dg .v i{font-style:normal;font-size:11px;font-weight:600;color:var(--muted);margin-left:4px}
+.dn1{margin-top:9px;font-size:11px;font-weight:600;line-height:1.6;color:var(--muted)}
+.dnone{font-size:12.5px;font-weight:700;color:var(--muted)}
+.dl{margin-top:11px;padding-top:9px;border-top:1px solid var(--line);font-size:12px;font-weight:600}
+.dl b{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+.dl div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;font-variant-numeric:tabular-nums}
+@media(min-width:760px){.dg{grid-template-columns:repeat(4,minmax(0,1fr))}.det{padding:13px 16px 15px}}
+
 /* ── 보고 타임라인 ── */
 .day{padding:11px 13px;border-top:1px solid var(--line)}
 .day:first-child{border-top:0}
@@ -192,6 +221,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
   </nav>
 
   <section class="panel" id="tablePanel" aria-label="전략 성적표">
+    <div class="tip">플랜을 누르면 지금 잡은 포지션, 평단, 손익이 나와요.</div>
     <div class="thead">
       <div>전략명</div><div>방향</div><div class="r">끝난 거래</div><div class="r">미청산</div><div class="r">승률</div>
       <div class="r">순익</div><div class="r">최대낙폭</div><div class="r">연속손절</div><div class="r">상태</div>
@@ -219,7 +249,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
 
   var $ = function(s){ return document.querySelector(s); };
   var data = {meta:{}, market:{}, strategies:{}, reports:{}};
-  var tab = "all", timer = null, updatedTs = 0;
+  var tab = "all", timer = null, updatedTs = 0, opened = {};
 
   function esc(v){
     return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
@@ -326,7 +356,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
         mdd:(r.mdd === null || r.mdd === undefined || r.mdd === "") ? null : num(r.mdd),
         streak:(r.streak === null || r.streak === undefined || r.streak === "") ? null : num(r.streak),
         status:r.status || r.state || "채점중", order:num(r.order),
-        addBuy:(r.add_buy === true || hasAddBuy(r.note))
+        addBuy:(r.add_buy === true || hasAddBuy(r.note)), ts:num(r.ts),
+        pos:(r.pos && typeof r.pos === "object") ? r.pos : null, last:Array.isArray(r.last) ? r.last : []
       };
       o.trades = o.closed;
       o.lim = o.closed < 20 && o.status !== "뺌";
@@ -407,6 +438,57 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     if(p) p.textContent = t;
   }
 
+  /* ── 행 펼침 내용 ── */
+  function won(v, dec){                       /* 가격: 42,937.6 */
+    if(v === null || v === undefined || !isFinite(Number(v))) return "—";
+    return Number(v).toLocaleString("en-US", {minimumFractionDigits:dec || 0, maximumFractionDigits:dec || 0});
+  }
+  function mdhm(ts){
+    if(!ts) return "—";
+    return new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ts));
+  }
+  function held(ms){
+    var m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return d ? d + "일 " + h % 24 + "시간" : h ? h + "시간 " + m % 60 + "분" : m + "분";
+  }
+  function gap(to, from){                     /* 지금 가격에서 몇 % 남았나 */
+    var n = (Number(to) / Number(from) - 1) * 100;
+    return isFinite(n) ? "<i>" + (n > 0 ? "+" : "") + n.toFixed(2) + "%</i>" : "";
+  }
+  function detail(r){
+    var p = r.pos, h = '<div class="det" id="det_' + esc(r.id) + '">';
+    function it(k, v){ return '<div><span class="k">' + k + '</span><span class="v">' + v + '</span></div>'; }
+    if(p){
+      var dirb = '<span class="dirb ' + (r.dir === "롱" ? "l" : "s") + '">' + esc(r.dir) + '</span>';
+      var pc = Number(p.pct);
+      h += '<div class="dh">지금 포지션 ' + dirb + '<span class="when">' + mdhm(p.t) + ' 진입 · ' + held(num(p.mark_ts) - num(p.t)) + '째</span></div>'
+        +  '<div class="dpl ' + cls(p.pl) + '">' + money(p.pl, 1) + '<small>' + (pc > 0 ? "+" : "") + (isFinite(pc) ? pc.toFixed(2) : "—") + '%</small></div>'
+        +  '<div class="dg">'
+        +    it("평단", "$" + won(p.avg, 1))
+        +    it("지금 가격", "$" + won(p.mark, 1))
+        +    it("포지션 크기", "$" + won(p.usd) + "<i>" + num(p.qty).toFixed(4) + " BTC</i>")
+        +    it("추매", num(p.adds_max) ? num(p.adds) + "번 / " + num(p.adds_max) + "번" : "없는 플랜")
+        +    it("익절가", "$" + won(p.tp, 1) + gap(p.tp, p.mark))
+        +    it("손절가", "$" + won(p.sl, 1) + gap(p.sl, p.mark))
+        +    (num(p.adds) ? it("첫 진입가", "$" + won(p.first, 1)) : "")
+        +    (p.next_add ? it("추매 예정가", "$" + won(p.next_add, 1) + gap(p.next_add, p.mark)) : "")
+        +    it("가장 나빴을 때", money(p.worst, 1))
+        +  '</div><div class="dn1">' + hm(p.mark_ts) + ' 가격 기준 · 가상 매매 · 진입 수수료만 뺀 값이고, 위 순익에는 안 들어가요.</div>';
+    } else if(r.open > 0){
+      h += '<div class="dnone">들고 있는 포지션이 있지만 자세한 내용이 아직 안 올라왔어요.</div>';
+    } else {
+      h += '<div class="dnone">지금 잡은 포지션이 없어요. 신호를 기다리는 중이에요.</div>';
+    }
+    if(r.last.length){
+      h += '<div class="dl"><b>최근 끝난 거래</b>';
+      r.last.forEach(function(t){
+        h += '<div><span>' + mdhm(t.t) + ' · $' + won(t.px, 1) + ' 진입 · ' + esc(t.res) + (num(t.adds) ? " · 추매 " + num(t.adds) + "번" : "") + '</span><span class="' + cls(t.pl) + '">' + money(t.pl, 1) + '</span></div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
   /* ── 성적표 ── */
   function renderRows(){
     var all = rowsArr().sort(function(a,b){
@@ -433,20 +515,21 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       var tag = (r.lim && String(r.status).indexOf("20건 미만") < 0) ? '<span class="lim">20건 미만 보류</span>' : "";
       var ab = r.addBuy ? '<span class="ab">추매</span>' : "";
       var noteLine = (tag || ab || r.note) ? '<span class="nnote">' + tag + ab + esc(r.note) + '</span>' : "";
-      h += '<div class="row ' + g + '">'
-         +   '<div class="nm">' + (r.dir ? dir : "") + '<div class="nmt">' + esc(r.name) + noteLine + '</div>'
+      var on = opened[r.id] === true;
+      h += '<div class="row tap ' + g + (on ? " on" : "") + '" role="button" tabindex="0" aria-expanded="' + on + '" data-id="' + esc(r.id) + '">'
+         +   '<div class="nm">' + (r.dir ? dir : "") + '<div class="nmt">' + esc(r.name) + '<i class="chev"></i>' + noteLine + '</div>'
          +     '<span class="st ' + stc + '">' + esc(r.status) + '</span></div>'
          +   '<div class="cells">'
          +     '<div class="cell dir"><span class="k">방향</span><span class="v">' + dir + '</span></div>'
          +     '<div class="cell r"><span class="k">끝난 거래</span><span class="v">' + (r.closed ? r.closed : "0") + '</span></div>'
-         +     '<div class="cell r"><span class="k">미청산</span><span class="v">' + r.open + '</span></div>'
+         +     '<div class="cell r"><span class="k">미청산</span><span class="v">' + r.open + (r.pos ? '<span class="opl ' + cls(r.pos.pl) + '">' + money(r.pos.pl) + '</span>' : "") + '</span></div>'
          +     '<div class="cell r"><span class="k">승률</span><span class="v">' + (wr === null ? "—" : wr + "%") + '</span></div>'
          +     '<div class="cell r"><span class="k">순익</span><span class="v ' + cls(r.net) + '">' + money(r.net) + balTxt + '</span></div>'
          +     '<div class="cell r"><span class="k">최대낙폭</span><span class="v">' + (r.mdd === null || !r.closed ? "—" : mdd(r.mdd)) + '</span></div>'
          +     '<div class="cell r"><span class="k">연속손절</span><span class="v">' + (r.streak === null || !r.closed ? "—" : r.streak + "연속") + '</span></div>'
          +   '</div>'
          +   '<div class="cell stc"><span class="st ' + stc + '">' + esc(r.status) + '</span></div>'
-         + '</div>';
+         + '</div>' + (on ? detail(r) : "");
     });
     box.innerHTML = h;
   }
@@ -518,7 +601,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
           strategies: d.strategies || {},
           reports: d.reports || {}
         };
-        if(d.meta && d.meta.updated_ts) updatedTs = d.meta.updated_ts;
+        updatedTs = num(d.meta && d.meta.updated_ts);
+        for(var k in data.strategies) updatedTs = Math.max(updatedTs, num((data.strategies[k] || {}).ts));
       });
   }
   function sync(){
@@ -544,6 +628,21 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       x.classList.toggle("on", x === b);
     });
     renderAll();
+  });
+  function toggleRow(row){
+    var id = row.getAttribute("data-id");
+    if(opened[id]) delete opened[id]; else opened[id] = true;
+    renderRows();
+    Array.prototype.forEach.call(document.querySelectorAll("#rows .row"), function(x){
+      if(x.getAttribute("data-id") === id) x.focus({preventScroll:true});
+    });
+  }
+  $("#rows").addEventListener("click", function(e){
+    var row = e.target.closest(".row");
+    if(row) toggleRow(row);
+  });
+  $("#rows").addEventListener("keydown", function(e){
+    if((e.key === "Enter" || e.key === " ") && e.target.classList.contains("row")){ e.preventDefault(); toggleRow(e.target); }
   });
   $("#logPanel").addEventListener("click", function(e){
     var t = e.target.closest(".rtoggle");
