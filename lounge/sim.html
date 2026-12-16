@@ -328,7 +328,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     var cloudSub = [cloud, mkt.cloud_note].filter(Boolean).join(" · ");
     if(!cloudSub) cloudSub = "구름 상태 대기";
 
-    var c4 = "flat", c4sub = "거래 20건 미만은 보류";
+    var c4 = "flat", c4sub = "아직 1등 없음";
     if(top && cmp){
       var diff = top.net - cmp.net;
       c4sub = shortName(top.name) + " · 비교 " + money(diff);
