@@ -6,8 +6,11 @@
                  real_orders, bot_locked, updated_ts, updated_by }
     market:    { btc_price, cloud, cloud_note, ts, by }
     strategies: { <id>: { name, group: hodu|claude|compare, dir: 롱|숏, note, order,
-                          closed_trades, open_positions, wins, net, mdd, streak,
+                          add_buy: true|false,
+                          closed_trades, open_positions, wins, net, mdd(달러), streak,
                           status: 채점중|유지|재시험후보|보류|20건 미만 보류|뺌 } }
+  net·mdd 는 달러다(mdd -100 = -$100 로 표시). add_buy 가 true 이거나 note 에 추매(추매 없음 제외)가 있으면 '추매' 배지가 붙는다.
+  상단 종수는 strategies 개수를 세어 '전체 N종 표시 중 · 클로드 X종·비교 Y종 대기'로 계산한다(X = meta.plans − 표시 중인 클로드 종수, Y = meta.compare − 표시 중인 비교 종수).
     reports:   { "YYYY-MM-DD": { date, items: { claude|hodu|gpt|muse|owner: { text, ts } } } }
   }
   closed_trades < 20 이면 행에 '20건 미만 보류' 배지가 붙고, 판정(유지/재시험후보/보류/뺌)은 status 에 적힌다.
@@ -116,6 +119,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
 .st.out{color:var(--down);border-color:rgba(176,65,47,.35);background:rgba(176,65,47,.08);text-decoration:line-through}
 .lim{display:inline-block;font-size:9px;font-weight:800;color:var(--warn);border:1px solid rgba(179,122,30,.42);
   background:rgba(179,122,30,.1);border-radius:5px;padding:0 5px;margin-right:6px;line-height:1.75;letter-spacing:0;vertical-align:1px}
+.ab{display:inline-block;font-size:9px;font-weight:800;color:var(--gold);border:1px solid rgba(168,128,63,.55);
+  background:rgba(168,128,63,.14);border-radius:5px;padding:0 5px;margin-right:6px;line-height:1.75;letter-spacing:0;vertical-align:1px}
 .cell{min-width:0}
 .cell .k{display:block;font-size:8.5px;font-weight:800;color:var(--muted);letter-spacing:0;white-space:nowrap}
 .cell .v{display:block;font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.4;
@@ -171,7 +176,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     <h1 class="ttl">📊 17일 가상 매매 대시보드</h1>
     <div class="badges">
       <span class="pill period" id="periodPill">12/16 ~ 1/2</span>
-      <span class="pill lock">실주문 0 · 봇잠금</span>
+      <span class="pill ok">가상 매매라 실주문 0 · 실봇은 별도</span>
+      <span class="pill" id="scopePill">표시 종수 불러오는 중</span>
     </div>
   </header>
 
@@ -235,10 +241,18 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     if(Math.round(n * 10) === 0) return "0%";
     return (n > 0 ? "+" : "") + (Math.abs(n) >= 10 ? n.toFixed(0) : n.toFixed(1)) + "%";
   }
+  /* 최대낙폭은 달러 단위(meta.rule: 손절 1번 = -$100). 0·null·빈값은 — */
   function mdd(v){
     if(v === null || v === undefined || v === "" || !isFinite(Number(v))) return "—";
     var n = Math.abs(Number(v));
-    return Math.round(n * 10) === 0 ? "0%" : "-" + n.toFixed(1) + "%";
+    if(Math.round(n * 100) === 0) return "—";
+    var s = (Math.round(n * 10) % 10 === 0) ? String(Math.round(n)) : n.toFixed(1);
+    s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return "-$" + s;
+  }
+  function hasAddBuy(note){
+    var t = String(note || "");
+    return /추매/.test(t) && !/추매\s*없음/.test(t);
   }
   function shortName(n){
     n = String(n || "");
@@ -311,7 +325,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
         closed:num(raw), open:num(r.open_positions), wins:num(r.wins), net:num(r.net),
         mdd:(r.mdd === null || r.mdd === undefined || r.mdd === "") ? null : num(r.mdd),
         streak:(r.streak === null || r.streak === undefined || r.streak === "") ? null : num(r.streak),
-        status:r.status || r.state || "채점중", order:num(r.order)
+        status:r.status || r.state || "채점중", order:num(r.order),
+        addBuy:(r.add_buy === true || hasAddBuy(r.note))
       };
       o.trades = o.closed;
       o.lim = o.closed < 20 && o.status !== "뺌";
@@ -366,6 +381,30 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
          +  '<div class="cv ' + c4 + '">' + (top ? money(top.net) : "—") + '</div>'
          +  '<div class="cs">' + esc(c4sub) + '</div></div>';
     $("#cards").innerHTML = html;
+    renderScope();
+  }
+
+  /* ── 표시 종수(전체 대기 포함) — strategies 개수를 실시간으로 센다 ── */
+  function renderScope(){
+    var m = data.meta || {};
+    var all = rowsArr();
+    var shown = all.length;
+    function cnt(g){ return all.filter(function(r){ return r.group === g; }).length; }
+    function total(v){ return (v === null || v === undefined || v === "" || !isFinite(Number(v))) ? null : Math.round(num(v)); }
+    var pC = total(m.plans), pM = total(m.compare);
+    var wait = [];
+    if(pC !== null){
+      var wc = Math.max(0, pC - cnt("claude"));
+      if(wc > 0) wait.push("클로드 " + wc + "종");
+    }
+    if(pM !== null){
+      var wm = Math.max(0, pM - cnt("compare"));
+      if(wm > 0) wait.push("비교 " + wm + "종");
+    }
+    var t = "전체 " + shown + "종 표시 중";
+    if(wait.length) t += " · " + wait.join("·") + " 대기";
+    var p = $("#scopePill");
+    if(p) p.textContent = t;
   }
 
   /* ── 성적표 ── */
@@ -386,7 +425,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
       var dir = r.dir === "롱" ? '<span class="dirb l">롱</span>' : r.dir === "숏" ? '<span class="dirb s">숏</span>' : "—";
       var wr = r.closed > 0 ? Math.round(r.wins / r.closed * 100) : null;
       var tag = (r.lim && String(r.status).indexOf("20건 미만") < 0) ? '<span class="lim">20건 미만 보류</span>' : "";
-      var noteLine = (tag || r.note) ? '<span class="nnote">' + tag + esc(r.note) + '</span>' : "";
+      var ab = r.addBuy ? '<span class="ab">추매</span>' : "";
+      var noteLine = (tag || ab || r.note) ? '<span class="nnote">' + tag + ab + esc(r.note) + '</span>' : "";
       h += '<div class="row ' + g + '">'
          +   '<div class="nm">' + (r.dir ? dir : "") + '<div class="nmt">' + esc(r.name) + noteLine + '</div>'
          +     '<span class="st ' + stc + '">' + esc(r.status) + '</span></div>'
