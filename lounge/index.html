@@ -219,6 +219,26 @@ h1,h2,h3{margin:0;font-weight:700}
 #micBtn:hover{border-color:var(--navy)}
 #micBtn.on{border-color:var(--down);background:rgba(176,65,47,.09);color:var(--down);animation:micPulse 1.15s ease-in-out infinite}
 @keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(176,65,47,.45)}50%{box-shadow:0 0 0 7px rgba(176,65,47,0)}}
+/* 파일 첨부 */
+#fileBtn{flex:none;width:40px;height:39px;padding:0;display:grid;place-items:center;font-size:15px;line-height:1;
+  border:1px solid var(--line-strong);border-radius:11px;background:var(--paper-hi);color:var(--ink);cursor:pointer;transition:.16s}
+#fileBtn:hover{border-color:var(--navy)}
+#fileBtn.has{border-color:var(--gold);background:rgba(168,128,63,.14);box-shadow:0 0 0 2px rgba(168,128,63,.16)}
+.attprev{display:flex;align-items:center;gap:7px;margin:0 0 7px;padding:6px 8px;
+  background:var(--paper-hi);border:1px solid var(--line-strong);border-radius:10px;font-size:11.5px;color:var(--ink)}
+.attprev[hidden]{display:none}
+.attprev img{width:30px;height:30px;object-fit:cover;border-radius:6px;border:1px solid var(--line);flex:none}
+.attprev .an{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.attprev .as{flex:none;color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.attprev .ax{flex:none;border:0;background:transparent;color:var(--muted);font-size:13px;cursor:pointer;padding:2px 4px;line-height:1}
+.attprev .ax:hover{color:var(--down)}
+.att{margin-top:6px}
+.att img{max-width:100%;max-height:260px;border-radius:9px;border:1px solid var(--line);display:block;cursor:zoom-in;background:#fff}
+.att a.attfile{display:flex;align-items:center;gap:6px;text-decoration:none;color:var(--navy);font-size:11.5px;font-weight:700;
+  background:var(--paper-hi2);border:1px solid var(--line-strong);border-radius:9px;padding:7px 9px;word-break:break-all}
+.att a.attfile:hover{border-color:var(--navy)}
+.att .attsz{color:var(--muted);font-weight:600;font-family:var(--mono);font-size:10px;flex:none}
+#imgBig{width:100%;height:auto;border-radius:10px;display:block;background:#fff}
 /* 앱 설치 */
 #installBtn{display:inline-flex;align-items:center;gap:4px;border-color:rgba(168,128,63,.55);color:var(--navy);
   background:linear-gradient(180deg,#f3eee3,#e9e2d2);font-weight:800;letter-spacing:-.02em}
@@ -328,7 +348,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
 /* ── 모바일 미세 조정 ── */
 @media(max-width:520px){
   .chips{gap:4px}.chip{padding:4px 7px;font-size:10.5px}.clabel{width:27px}
-  .entry{gap:6px}#micBtn{width:37px;height:37px;font-size:14px}#sendBtn{padding:9px 12px}
+  .entry{gap:6px}#micBtn{width:37px;height:37px;font-size:14px}#fileBtn{width:37px;height:37px;font-size:14px}#sendBtn{padding:9px 12px}
   #installBtn{padding:5px 8px;font-size:11px}#installBtn .tlong{display:none}#installBtn .tshort{display:inline}
 }
 @media(max-width:370px){
@@ -391,10 +411,13 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
           <span class="clabel">발신</span>
           <div class="chips" id="fromChips"></div>
         </div>
+        <div class="attprev" id="attPreview" hidden></div>
         <div class="entry">
           <textarea id="msgInput" rows="1" placeholder="다 같이에게 — Enter 전송, Shift+Enter 줄바꿈"></textarea>
+          <button class="btn" id="fileBtn" type="button" aria-label="파일 첨부" title="파일 첨부">📎</button>
           <button class="btn" id="micBtn" type="button" aria-label="음성으로 입력" aria-pressed="false" title="음성으로 입력">🎤</button>
           <button class="btn primary" id="sendBtn">보내기</button>
+          <input type="file" id="fileInput" hidden>
         </div>
       </div>
     </section>
@@ -508,6 +531,14 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
   </div>
 </div>
 
+<div class="modal" id="imgModal">
+  <div class="sheet wide">
+    <div class="sheethead"><h3>🖼 첨부 이미지</h3><button class="x" data-close>✕</button></div>
+    <div class="sheetbody"><img id="imgBig" src="" alt=""></div>
+    <div class="sheetfoot"><a class="btn" id="imgDl" href="#" download>내려받기</a><button class="btn" data-close>닫기</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -567,6 +598,24 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     return esc(s).replace(/(https?:\/\/[^\s<]+)/g, function(u){
       return '<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a>';
     });
+  }
+  /* ───────── 첨부 ───────── */
+  function fmtSize(n){
+    n = Number(n) || 0;
+    if(n < 1024) return n + "B";
+    if(n < 1048576) return (n < 10240 ? (n/1024).toFixed(1) : Math.round(n/1024)) + "KB";
+    return (n/1048576).toFixed(1) + "MB";
+  }
+  function baseName(name){
+    return String(name || "image").replace(/\.[^.]+$/, "") || "image";
+  }
+  function attHtml(a){
+    if(!a || !a.data) return "";
+    if(String(a.type || "").indexOf("image/") === 0){
+      return '<div class="att"><img src="'+a.data+'" alt="'+esc(a.name || "")+'" data-name="'+esc(a.name || "")+'" loading="lazy"></div>';
+    }
+    return '<div class="att"><a class="attfile" href="'+a.data+'" download="'+esc(a.name || "file")+'">'
+      + '<span>📄</span><span>'+esc(a.name || "파일")+'</span><span class="attsz">'+fmtSize(a.size)+'</span></a></div>';
   }
   function kst(ts){ return fmtTime.format(new Date(ts || Date.now())); }
   function kstDate(ts){ return fmtDay.format(new Date(ts || Date.now())); }
@@ -777,8 +826,8 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     var msgs = room().messages || {};
     var arr = Object.keys(msgs).map(function(k){
       var v = msgs[k] || {};
-      return {id:k, from:v.from || "owner", text:v.text || "", to:v.to || ALL, ts:v.ts || 0, pending:false};
-    }).filter(function(m){ return m.text; });
+      return {id:k, from:v.from || "owner", text:v.text || "", to:v.to || ALL, ts:v.ts || 0, attachment:v.attachment || null, pending:false};
+    }).filter(function(m){ return m.text || (m.attachment && m.attachment.data); });
     arr.sort(function(a,b){ return (a.ts||0)-(b.ts||0); });
     return arr.slice(-300).concat(pending);
   }
@@ -810,7 +859,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
                 + badge
                 + '<span class="ts">'+kst(m.ts)+'</span></div>')
           +   (grouped && badge ? '<div class="mhead" style="margin-bottom:3px">'+badge+'</div>' : '')
-          +   '<div class="bubble">'+linkify(m.text)+'</div>'
+          +   '<div class="bubble">'+(m.text ? linkify(m.text) : '')+attHtml(m.attachment)+'</div>'
           + '</div></div>';
         lastFrom = m.from; lastTs = m.ts;
       });
@@ -914,13 +963,93 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
   }
 
   /* ───────── 쓰기 ───────── */
+  var att = null;
+  function readCompressedImage(file){
+    return new Promise(function(res, rej){
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        try{
+          var w = img.naturalWidth || 1, h = img.naturalHeight || 1, MAX = 1280;
+          var sc = Math.min(1, MAX / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+          var cv = document.createElement("canvas");
+          cv.width = cw; cv.height = ch;
+          var cx = cv.getContext("2d");
+          cx.fillStyle = "#fff"; cx.fillRect(0, 0, cw, ch);
+          cx.drawImage(img, 0, 0, cw, ch);
+          var data = cv.toDataURL("image/jpeg", 0.82);
+          URL.revokeObjectURL(url);
+          var b64 = data.indexOf(",") >= 0 ? data.slice(data.indexOf(",") + 1) : "";
+          res({name: baseName(file.name) + ".jpg", type: "image/jpeg", size: Math.round(b64.length * 3 / 4), data: data});
+        }catch(err){ URL.revokeObjectURL(url); rej(err); }
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); rej(new Error("image")); };
+      img.src = url;
+    });
+  }
+  function readFileData(file){
+    return new Promise(function(res, rej){
+      var fr = new FileReader();
+      fr.onload = function(){ res({name: file.name || "file", type: file.type || "application/octet-stream", size: file.size || 0, data: fr.result}); };
+      fr.onerror = function(){ rej(new Error("read")); };
+      fr.readAsDataURL(file);
+    });
+  }
+  function onFilePicked(){
+    var inp = $("#fileInput");
+    if(!inp) return;
+    var f = inp.files && inp.files[0];
+    inp.value = "";
+    if(!f) return;
+    if(/^image\//.test(f.type || "")){
+      readCompressedImage(f).then(setAtt).catch(function(){ toast("이미지를 읽지 못했습니다"); });
+      return;
+    }
+    if(f.size > 2 * 1024 * 1024){ toast("2MB가 넘는 파일은 보낼 수 없습니다"); return; }
+    readFileData(f).then(setAtt).catch(function(){ toast("파일을 읽지 못했습니다"); });
+  }
+  function setAtt(a){
+    att = a;
+    renderAtt();
+    var ta = $("#msgInput"); if(ta) ta.focus();
+  }
+  function clearAtt(){
+    att = null;
+    renderAtt();
+  }
+  function renderAtt(){
+    var box = $("#attPreview"), fb = $("#fileBtn");
+    if(!box) return;
+    if(!att){
+      box.hidden = true; box.innerHTML = "";
+      if(fb) fb.classList.remove("has");
+      return;
+    }
+    box.hidden = false;
+    if(fb) fb.classList.add("has");
+    box.innerHTML = (String(att.type || "").indexOf("image/") === 0 ? '<img src="'+att.data+'" alt="">' : '<span>📄</span>')
+      + '<span class="an">'+esc(att.name)+'</span><span class="as">'+fmtSize(att.size)+'</span>'
+      + '<button class="ax" id="attClear" type="button" aria-label="첨부 취소" title="첨부 취소">✕</button>';
+  }
+  function openBig(src, name){
+    var im = $("#imgBig"), dl = $("#imgDl");
+    if(!im) return;
+    im.src = src || "";
+    im.alt = name || "";
+    if(dl){ dl.href = src || "#"; dl.setAttribute("download", name || "image.jpg"); }
+    openModal("#imgModal");
+  }
   function send(){
     var ta = $("#msgInput");
     var text = ta.value.trim();
-    if(!text) return;
+    if(!text && !att) return;
     var ts = Date.now();
     var body = {from:sender, role:(sender==="owner" ? "owner" : "ai"), text:text, to:target, ts:ts};
+    if(att) body.attachment = att;
+    var sentAtt = att;
     ta.value = ""; ta.style.height = "auto";
+    clearAtt();
     if(!live){
       var r = room();
       r.messages = r.messages || {};
@@ -928,7 +1057,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
       demoSave(); renderMessages(true); renderRooms();
       return;
     }
-    pending.push({id:"p"+ts, from:sender, text:text, to:target, ts:ts, pending:true});
+    pending.push({id:"p"+ts, from:sender, text:text, to:target, ts:ts, attachment:sentAtt, pending:true});
     renderMessages(true);
     api("/rooms/" + roomId() + "/messages", {method:"POST", body:body})
       .then(pull)
@@ -1207,6 +1336,9 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     var t = e.target, m;
     if(t.closest && t.closest("#installBtn")){ doInstall(); return; }
     if(t.closest && t.closest("#micBtn")){ micToggle(); return; }
+    if(t.id === "fileBtn"){ var fi = $("#fileInput"); if(fi) fi.click(); return; }
+    if(t.id === "attClear"){ clearAtt(); return; }
+    if(t.tagName === "IMG" && t.closest && t.closest(".att")){ openBig(t.getAttribute("src"), t.getAttribute("data-name") || "image.jpg"); return; }
 
     if(t.closest("[data-close]")){ closeModals(); return; }
 
@@ -1268,6 +1400,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
   $("#msgInput").addEventListener("keydown", function(e){
     if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
   });
+  if($("#fileInput")) $("#fileInput").addEventListener("change", onFilePicked);
   $("#msgInput").addEventListener("input", function(){
     this.style.height = "auto";
     this.style.height = Math.min(this.scrollHeight, 110) + "px";
