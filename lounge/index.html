@@ -1336,8 +1336,8 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
     var t = e.target, m;
     if(t.closest && t.closest("#installBtn")){ doInstall(); return; }
     if(t.closest && t.closest("#micBtn")){ micToggle(); return; }
-    if(t.id === "fileBtn"){ var fi = $("#fileInput"); if(fi) fi.click(); return; }
-    if(t.id === "attClear"){ clearAtt(); return; }
+    if(t.id === "fileBtn" || t.closest("#fileBtn")){ var fi = $("#fileInput"); if(fi) fi.click(); return; }
+    if(t.id === "attClear" || t.closest("#attClear")){ clearAtt(); return; }
     if(t.tagName === "IMG" && t.closest && t.closest(".att")){ openBig(t.getAttribute("src"), t.getAttribute("data-name") || "image.jpg"); return; }
 
     if(t.closest("[data-close]")){ closeModals(); return; }
@@ -1379,7 +1379,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
       return;
     }
 
-    if(t.id === "guideBtn" || t.id === "demoConnect"){ openModal("#guideModal"); renderGuide(); return; }
+    if(t.id === "guideBtn" || t.closest("#guideBtn") || t.id === "demoConnect" || t.closest("#demoConnect")){ openModal("#guideModal"); renderGuide(); return; }
     if(t.id === "topicEdit"){
       $("#topicInput").value = (room().topic && room().topic.text) || "";
       openModal("#topicModal"); return;
