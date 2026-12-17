@@ -90,6 +90,8 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
 .cs{margin-top:3px;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(min-width:760px){.cv{font-size:25px}.cv.mid{font-size:19px}.cs{font-size:11.5px}}
 
+.cs.wrapok{white-space:normal;line-height:1.4}
+
 /* ── 필터 탭 ── */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding:1px 0 2px}
 .tab{flex:none;font:inherit;font-size:12.5px;font-weight:800;letter-spacing:-.02em;color:var(--muted);
@@ -377,9 +379,6 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     var trades = all.reduce(function(s,r){ return s + r.closed; }, 0);
     var opens = all.reduce(function(s,r){ return s + r.open; }, 0);
     var limN = all.filter(function(r){ return r.lim; }).length;
-    var rk = ranked(all);
-    var top = rk[0] || null;
-    var cmp = ranked(all.filter(function(r){ return r.group === "compare"; }))[0] || null;
 
     var price = (mkt.btc_price === null || mkt.btc_price === undefined || mkt.btc_price === "")
       ? null : Number(mkt.btc_price);
@@ -387,15 +386,13 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     var cloudSub = [cloud, mkt.cloud_note].filter(Boolean).join(" · ");
     if(!cloudSub) cloudSub = "구름 상태 대기";
 
-    var c4 = "flat", c4sub = "아직 1등 없음";
-    if(top && cmp){
-      var diff = top.net - cmp.net;
-      c4sub = shortName(top.name) + " · 비교 " + money(diff);
-      c4 = cls(top.net);
-    } else if(top){
-      c4sub = shortName(top.name);
-      c4 = cls(top.net);
-    }
+    /* 공식 판정(status = 재시험후보)이 있을 때만 크게 띄운다. 순익 1등은 참고용으로만 */
+    var cand = ranked(all.filter(function(r){ return r.status === "재시험후보" && r.group !== "compare"; }));
+    var ref = ranked(all.filter(function(r){ return r.group !== "compare"; }))[0] || null;
+    var c4 = cand.length ? "up" : "flat";
+    var c4main = cand.length ? cand.length + "개" : "아직 없음";
+    var c4sub = cand.length ? shortName(cand[0].name) + (cand.length > 1 ? " 외 " + (cand.length - 1) + "개" : "")
+      : ref ? "참고 순익 1등: " + ref.name + " " + money(ref.net) + " (" + ref.closed + "번)" : "끝난 거래 없음";
 
     var tradeSub = "미청산 " + opens + "건 · 20건 미만 보류 " + limN + "개";
 
@@ -408,9 +405,9 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     html += '<div class="card" style="--c:#2e7550"><div class="ck">끝난 거래 · 미청산</div>'
          +  '<div class="cv">' + (trades ? String(trades).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "건" : "0건") + '</div>'
          +  '<div class="cs">' + esc(tradeSub) + '</div></div>';
-    html += '<div class="card" style="--c:' + (c4 === "up" ? "#2e7550" : c4 === "down" ? "#b0412f" : "#7b6d5c") + '"><div class="ck">1등 전략 / 비교용 대비</div>'
-         +  '<div class="cv ' + c4 + '">' + (top ? money(top.net) : "—") + '</div>'
-         +  '<div class="cs">' + esc(c4sub) + '</div></div>';
+    html += '<div class="card" style="--c:' + (c4 === "up" ? "#2e7550" : c4 === "down" ? "#b0412f" : "#7b6d5c") + '"><div class="ck">재시험 후보</div>'
+         +  '<div class="cv ' + c4 + '">' + c4main + '</div>'
+         +  '<div class="cs wrapok">' + esc(c4sub) + '</div></div>';
     $("#cards").innerHTML = html;
     renderScope();
   }
