@@ -460,19 +460,20 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     function it(k, v){ return '<div><span class="k">' + k + '</span><span class="v">' + v + '</span></div>'; }
     if(p){
       var dirb = '<span class="dirb ' + (r.dir === "롱" ? "l" : "s") + '">' + esc(r.dir) + '</span>';
-      var pc = Number(p.pct);
+      var pc = p.pct == null ? num(p.pl) / num(p.usd) * 100 : Number(p.pct);   /* qty·pct·worst 가 없으면 계산하거나 숨긴다 */
+      var qty = p.qty == null ? num(p.usd) / num(p.avg) : num(p.qty);
       h += '<div class="dh">지금 포지션 ' + dirb + '<span class="when">' + mdhm(p.t) + ' 진입 · ' + held(num(p.mark_ts) - num(p.t)) + '째</span></div>'
         +  '<div class="dpl ' + cls(p.pl) + '">' + money(p.pl, 1) + '<small>' + (pc > 0 ? "+" : "") + (isFinite(pc) ? pc.toFixed(2) : "—") + '%</small></div>'
         +  '<div class="dg">'
         +    it("평단", "$" + won(p.avg, 1))
         +    it("지금 가격", "$" + won(p.mark, 1))
-        +    it("포지션 크기", "$" + won(p.usd) + "<i>" + num(p.qty).toFixed(4) + " BTC</i>")
+        +    it("포지션 크기", "$" + won(p.usd) + "<i>" + (isFinite(qty) ? qty.toFixed(4) : "—") + " BTC</i>")
         +    it("추매", num(p.adds_max) ? num(p.adds) + "번 / " + num(p.adds_max) + "번" : "없는 플랜")
         +    it("익절가", "$" + won(p.tp, 1) + gap(p.tp, p.mark))
         +    it("손절가", "$" + won(p.sl, 1) + gap(p.sl, p.mark))
         +    (num(p.adds) ? it("첫 진입가", "$" + won(p.first, 1)) : "")
         +    (p.next_add ? it("추매 예정가", "$" + won(p.next_add, 1) + gap(p.next_add, p.mark)) : "")
-        +    it("가장 나빴을 때", money(p.worst, 1))
+        +    (p.worst == null ? "" : it("가장 나빴을 때", money(p.worst, 1)))
         +  '</div><div class="dn1">' + hm(p.mark_ts) + ' 가격 기준 · 가상 매매 · 진입 수수료만 뺀 값이고, 위 순익에는 안 들어가요.</div>';
     } else if(r.open > 0){
       h += '<div class="dnone">들고 있는 포지션이 있지만 자세한 내용이 아직 안 올라왔어요.</div>';
