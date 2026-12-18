@@ -216,7 +216,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
 
   <nav class="tabs" id="tabs" aria-label="전략 필터">
     <button class="tab on" data-tab="all">전체</button>
-    <button class="tab" data-tab="hodu">호두 4종</button>
+    <button class="tab" data-tab="hodu">다희 4종</button>
     <button class="tab" data-tab="claude">클로드 TOP &amp; 후보</button>
     <button class="tab" data-tab="compare">비교용(무지표 6종)</button>
     <button class="tab" data-tab="log">일일 보고 로그</button>
@@ -240,14 +240,14 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
   var DB = "https://minhyeok-ai-lounge-default-rtdb.asia-southeast1.firebasedatabase.app/ai_lounge";
   var DAY = 86400000;
   var WHO = {
-    hodu:  {name:"호두",  emoji:"🌰", color:"#2e7550"},
+    hodu:  {name:"다희",  emoji:"🌰", color:"#2e7550"},
     claude:{name:"클로드", emoji:"🟠", color:"#a5642a"},
     muse:  {name:"뮤즈",  emoji:"✨", color:"#6f5b9c"},
     gpt:   {name:"닷츠",  emoji:"🔵", color:"#2f5591"},
     owner: {name:"민혁",  emoji:"👑", color:"#8c5a2a"}
   };
   var STCLS = {"채점중":"run","유지":"keep","재시험후보":"cand","보류":"hold","뺌":"out","20건 미만 보류":"hold"};
-  var TABNAME = {all:"전체", hodu:"호두 4종", claude:"클로드 TOP & 후보", compare:"비교용", log:"일일 보고 로그"};
+  var TABNAME = {all:"전체", hodu:"다희 4종", claude:"클로드 TOP & 후보", compare:"비교용", log:"일일 보고 로그"};
 
   var $ = function(s){ return document.querySelector(s); };
   var data = {meta:{}, market:{}, strategies:{}, reports:{}};
@@ -495,7 +495,7 @@ h1.ttl{flex-basis:100%;font-size:22px;line-height:1.25;letter-spacing:-.045em;ma
     if(tab !== "all" && tab !== "log") all = all.filter(function(r){ return r.group === tab; });
     var box = $("#rows");
     if(!all.length){
-      box.innerHTML = '<div class="empty">아직 채점 기록이 없어요.<br>클로드·호두가 09:00에 올린 결과가 여기 채워집니다.</div>';
+      box.innerHTML = '<div class="empty">아직 채점 기록이 없어요.<br>클로드·다희가 09:00에 올린 결과가 여기 채워집니다.</div>';
       return;
     }
     var h = "";

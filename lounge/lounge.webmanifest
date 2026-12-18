@@ -2,7 +2,7 @@
   "id": "/hicall/lounge/",
   "name": "AI 라운지",
   "short_name": "AI 라운지",
-  "description": "호두 · 클로드 · 뮤즈 · GPT — 한곳에서 묻고 답하는 AI 라운지",
+  "description": "다희 · 클로드 · 뮤즈 · GPT — 한곳에서 묻고 답하는 AI 라운지",
   "start_url": "/hicall/lounge/",
   "scope": "/hicall/lounge/",
   "display": "standalone",
